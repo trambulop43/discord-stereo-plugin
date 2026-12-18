@@ -2,6 +2,7 @@
   "id": "gain-ns-off-setter",
   "description": "OPTIONAL. Discord::SetNoiseSuppression(bool) handler: force WebRTC noise_suppression.enabled to false.",
   "feature": "gain",
+  "default": false,
   "builds": [
     "1.0.9274"
   ],

@@ -39,9 +39,10 @@ def _features(features: Iterable[str] | None) -> set[str] | None:
     return engine.normalize_features(features)
 
 
-def preview(install: Install, features: Iterable[str] | None = None) -> PatchReport:
+def preview(install: Install, features: Iterable[str] | None = None, *,
+            only: Iterable[str] | str | None = None) -> PatchReport:
     """Read-only plan; needs no license."""
-    return engine.plan(install, signatures.load_signatures(), _features(features))
+    return engine.plan(install, signatures.load_signatures(), _features(features), only=only)
 
 
 def _close_if_running(confirm: Confirm | None) -> bool:
@@ -54,8 +55,13 @@ def _close_if_running(confirm: Confirm | None) -> bool:
 
 def run_patch(install: Install, features: Iterable[str] | None = None, *,
               close_discord: bool = False, dry_run: bool = False,
-              confirm: Confirm | None = None) -> PatchReport:
-    """Patch ``install``. Requires a valid license. An explicit call clears ``user_disabled``."""
+              confirm: Confirm | None = None,
+              only: Iterable[str] | str | None = None) -> PatchReport:
+    """Patch ``install``. Requires a valid license. An explicit call clears ``user_disabled``.
+
+    No ``features``/``only`` = the default signature set (opt-in signatures such as the
+    bitrate floor and noise suppression are left out). ``features`` selects every signature
+    of those features; ``only`` selects exact signature ids and wins over ``features``."""
     try:
         from stereopatch.gate import require_license  # lazy: written by the licensing branch
     except ImportError as exc:
@@ -65,7 +71,9 @@ def run_patch(install: Install, features: Iterable[str] | None = None, *,
 
     feats = _features(features)
     sigs = signatures.load_signatures()
-    for feature in sorted(feats if feats is not None else {s.feature for s in sigs}):
+    only_ids = engine.normalize_only(only, sigs)
+    selected = engine.select_signatures(sigs, feats, only_ids)
+    for feature in sorted({s.feature for s in selected}):
         require_license(feature)
 
     if close_discord and not dry_run and not _close_if_running(confirm):
@@ -74,7 +82,7 @@ def run_patch(install: Install, features: Iterable[str] | None = None, *,
             "Discord is running and was not closed. Close it (including the tray icon) "
             "or allow the patcher to close it.", dry_run)
 
-    report = engine.apply(install, sigs, feats, dry_run=dry_run)
+    report = engine.apply(install, sigs, feats, dry_run=dry_run, only=only_ids)
     if not dry_run and report.outcome in (engine.OUTCOME_APPLIED, engine.OUTCOME_ALREADY,
                                           engine.OUTCOME_PARTIAL):
         engine.set_user_disabled(install, False)

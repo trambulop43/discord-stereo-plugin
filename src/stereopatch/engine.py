@@ -327,11 +327,48 @@ def _flag_overlaps(evals: list[_Eval]) -> None:
                     bad.unpatched = []
 
 
-def _evaluate(data: bytes, sigs: Iterable[Signature], feats: set[str] | None) -> list[_Eval]:
+def normalize_only(only: Iterable[str] | str | None, sigs: Iterable[Signature]) -> set[str] | None:
+    """Validate a list of signature ids (``--only``). ``None``/empty means no restriction."""
+    if only is None:
+        return None
+    if isinstance(only, str):
+        only = only.split(",")
+    ids = {i.strip() for i in only if i and i.strip()}
+    if not ids:
+        return None
+    known = {s.id for s in sigs}
+    bad = ids - known
+    if bad:
+        raise ValueError(f"unknown signature id(s): {', '.join(sorted(bad))}; "
+                         f"known: {', '.join(sorted(known))}")
+    return ids
+
+
+def skip_reason(sig: Signature, feats: set[str] | None, only: set[str] | None) -> str | None:
+    """Why ``sig`` is not part of this run, or None if it is selected.
+
+    Precedence: ``only`` (exact ids) > ``feats`` (every signature of those features) >
+    default set (signatures not marked ``default: false``)."""
+    if only is not None:
+        return None if sig.id in only else "not in the --only selection"
+    if feats is not None:
+        return None if sig.feature in feats else f"feature {sig.feature!r} not selected"
+    return None if sig.default else \
+        "optional signature: select its feature explicitly or use --only to include it"
+
+
+def select_signatures(sigs: Iterable[Signature], feats: set[str] | None = None,
+                      only: set[str] | None = None) -> list[Signature]:
+    return [s for s in sigs if skip_reason(s, feats, only) is None]
+
+
+def _evaluate(data: bytes, sigs: Iterable[Signature], feats: set[str] | None,
+              only: set[str] | None = None) -> list[_Eval]:
     evals: list[_Eval] = []
     for sig in sigs:
-        if feats is not None and sig.feature not in feats:
-            evals.append(_Eval(sig, SigResult(sig.id, "skipped", [], f"feature {sig.feature!r} not selected")))
+        reason = skip_reason(sig, feats, only)
+        if reason is not None:
+            evals.append(_Eval(sig, SigResult(sig.id, "skipped", [], reason)))
         else:
             evals.append(_evaluate_one(data, sig))
     _flag_overlaps(evals)
@@ -395,26 +432,30 @@ def _read_module(install: Install, report: PatchReport) -> bytes | None:
 # ---------------------------------------------------------------------------
 # plan / apply
 # ---------------------------------------------------------------------------
-def plan(install: Install, sigs: Iterable[Signature], features: set[str] | None = None) -> PatchReport:
+def plan(install: Install, sigs: Iterable[Signature], features: set[str] | None = None,
+         *, only: Iterable[str] | str | None = None) -> PatchReport:
     """Read-only: what ``apply`` would do. Never writes."""
-    return _run(install, sigs, features, dry_run=True)
+    return _run(install, sigs, features, dry_run=True, only=only)
 
 
 def apply(install: Install, sigs: Iterable[Signature], features: set[str] | None = None,
-          dry_run: bool = False) -> PatchReport:
-    """Patch the voice module (backup first). ``dry_run`` behaves like :func:`plan`."""
-    return _run(install, sigs, features, dry_run=dry_run)
+          dry_run: bool = False, *, only: Iterable[str] | str | None = None) -> PatchReport:
+    """Patch the voice module (backup first). ``dry_run`` behaves like :func:`plan`.
+    ``only`` restricts the run to exact signature ids (useful to bisect a bad patch)."""
+    return _run(install, sigs, features, dry_run=dry_run, only=only)
 
 
 def _run(install: Install, sigs: Iterable[Signature], features: Iterable[str] | None,
-         dry_run: bool) -> PatchReport:
+         dry_run: bool, only: Iterable[str] | str | None = None) -> PatchReport:
     report = _new_report(install, dry_run)
     feats = normalize_features(features)
+    sigs = list(sigs)
+    only_ids = normalize_only(only, sigs)
     data = _read_module(install, report)
     if data is None:
         return report
     report.sha_before = sha256_bytes(data)
-    evals = _evaluate(data, list(sigs), feats)
+    evals = _evaluate(data, sigs, feats, only_ids)
     report.results = [e.result for e in evals]
     report.outcome = _outcome(report.results)
 
