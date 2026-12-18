@@ -121,9 +121,17 @@ def make_module_bytes(size: int = 1_000_000, seed: int = 1234,
     return bytes(buf), offsets
 
 
-def _real_local_app_data() -> Path | None:
+def _protected_dirs() -> list[Path]:
+    """The real %LocalAppData% (never write a fake tree there)."""
+    import tempfile
+    dirs = [(Path.home() / "AppData" / "Local").resolve()]
     env = os.environ.get("LOCALAPPDATA")
-    return Path(env).resolve() if env else None
+    if env:
+        env_path = Path(env).resolve()
+        tmp = Path(tempfile.gettempdir()).resolve()
+        if tmp != env_path and tmp not in env_path.parents:   # tests point it at a temp dir
+            dirs.append(env_path)
+    return dirs
 
 
 def build_fake_install(local_app_data: Path, *, channel: str = "Stable",
@@ -132,8 +140,7 @@ def build_fake_install(local_app_data: Path, *, channel: str = "Stable",
                        copies: dict[str, int] | None = None) -> FakeInstall:
     """Create ``<local_app_data>/<Discord|DiscordPTB|DiscordCanary>/app-<ver>/modules/...``."""
     local_app_data = Path(local_app_data)
-    real = _real_local_app_data()
-    if real is not None and local_app_data.resolve() == real:
+    if local_app_data.resolve() in _protected_dirs():
         raise RuntimeError("refusing to build a fake install in the real %LocalAppData%")
     root = local_app_data / CHANNEL_DIR[channel]
     app_dir = root / f"app-{app_version}"
