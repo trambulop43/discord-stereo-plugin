@@ -1,10 +1,7 @@
 """Patch page: install card, master switch, feature toggles, actions, progress."""
 from __future__ import annotations
 
-import tkinter as tk
-from typing import Dict, List, Optional, Tuple
-
-from PIL import ImageTk
+from typing import Dict, List, Optional
 
 from .. import render, theme
 from ..theme import S
@@ -22,8 +19,10 @@ from ..viewmodel import (
     steps_for,
 )
 from ..widgets import (
+    Box,
     Button,
     Card,
+    GlassIcon,
     ChipGroup,
     Pill,
     ProgressBar,
@@ -74,10 +73,7 @@ class PatchPage(Page):
     def _build_empty(self) -> None:
         self.empty = Card(self.col, pad=32)
         b = self.empty.body
-        tile = tk.Label(b, bg=theme.SURFACE, bd=0)
-        tile.image = ImageTk.PhotoImage(render.channel_tile(S(64), theme.TEXT_3, theme.SURFACE_2))
-        tile.configure(image=tile.image)
-        tile.pack(pady=(S(6), S(14)))
+        GlassIcon(b, render.channel_tile(S(64), theme.TEXT_3)).pack(pady=(S(6), S(14)))
         label(b, "No Discord installation found", "title", theme.TEXT, theme.SURFACE, anchor="center").pack(fill="x")
         WrapLabel(b, "Install Discord (Stable, PTB or Canary) and open it once, then scan again. "
                      "Scanning only looks; it never changes anything.", "body", theme.TEXT_2, theme.SURFACE,
@@ -86,7 +82,7 @@ class PatchPage(Page):
         self.scan_btn.pack(pady=(0, S(6)))
 
     def _build_main(self) -> None:
-        self.main = tk.Frame(self.col, bg=theme.BG, bd=0, highlightthickness=0)
+        self.main = Box(self.col, bg=theme.BG, slack=(S(320), S(500)))
         self._build_banner()
         self._build_install_card()
         self._build_master_card()
@@ -97,15 +93,15 @@ class PatchPage(Page):
     def _build_install_card(self) -> None:
         card = self.install_card = Card(self.main)
         b = card.body
-        top = tk.Frame(b, bg=theme.SURFACE)
+        top = Box(b, bg=theme.SURFACE)
         top.pack(fill="x")
-        self.tile = tk.Label(top, bg=theme.SURFACE, bd=0)
+        self.tile = GlassIcon(top, None, bg=theme.SURFACE)
         self.tile.pack(side="left", padx=(0, S(14)))
         self.state_pill = Pill(top, "Not patched", "neutral", bg=theme.SURFACE, height=28, role="label")
         self.state_pill.pack(side="right")
-        mid = tk.Frame(top, bg=theme.SURFACE)
+        mid = Box(top, bg=theme.SURFACE)
         mid.pack(side="left", fill="x", expand=True)
-        row = tk.Frame(mid, bg=theme.SURFACE)
+        row = Box(mid, bg=theme.SURFACE)
         row.pack(fill="x")
         self.install_title = label(row, "Discord", "title", theme.TEXT, theme.SURFACE)
         self.install_title.pack(side="left")
@@ -114,7 +110,7 @@ class PatchPage(Page):
         self.version_label = label(mid, "", "label", theme.TEXT_3, theme.SURFACE)
         self.version_label.pack(fill="x", pady=(S(2), 0))
         divider(b, theme.BORDER).pack(fill="x", pady=S(14))
-        prow = tk.Frame(b, bg=theme.SURFACE)
+        prow = Box(b, bg=theme.SURFACE)
         prow.pack(fill="x")
         label(prow, "MODULE", "caption_bold", theme.TEXT_3, theme.SURFACE).pack(side="left", padx=(0, S(12)))
         self.path_label = label(prow, "", "mono_small", theme.TEXT_2, theme.SURFACE)
@@ -126,9 +122,9 @@ class PatchPage(Page):
     def _build_master_card(self) -> None:
         card = self.master_card = Card(self.main, pad=20, pad_y=18, accent=None)
         b = card.body
-        right = tk.Frame(b, bg=theme.SURFACE)
+        right = Box(b, bg=theme.SURFACE)
         right.pack(side="right")
-        left = tk.Frame(b, bg=theme.SURFACE)
+        left = Box(b, bg=theme.SURFACE)
         left.pack(side="left", fill="x", expand=True)
         label(left, "Patch active", "heading", theme.TEXT, theme.SURFACE).pack(fill="x")
         WrapLabel(left, "Off puts Discord's original voice module back. Discord must be restarted for it to "
@@ -144,11 +140,11 @@ class PatchPage(Page):
     def _build_features_card(self) -> None:
         card = self.features_card = Card(self.main, pad=20, pad_y=16)
         b = card.body
-        head = tk.Frame(b, bg=theme.SURFACE)
+        head = Box(b, bg=theme.SURFACE)
         head.pack(fill="x", pady=(0, S(4)))
         label(head, "Features", "heading", theme.TEXT, theme.SURFACE).pack(side="left")
         label(head, "choose what to apply", "caption", theme.TEXT_3, theme.SURFACE).pack(side="left", padx=(S(10), 0), pady=(S(2), 0))
-        self.rows_frame = tk.Frame(b, bg=theme.SURFACE)
+        self.rows_frame = Box(b, bg=theme.SURFACE)
         self.rows_frame.pack(fill="x")
         for i, f in enumerate(self.features):
             self._make_row(f, first=(i == 0))
@@ -157,13 +153,13 @@ class PatchPage(Page):
     def _make_row(self, f: FeatureInfo, first: bool) -> None:
         if not first:
             divider(self.rows_frame, theme.BORDER).pack(fill="x")
-        row = tk.Frame(self.rows_frame, bg=theme.SURFACE)
+        row = Box(self.rows_frame, bg=theme.SURFACE)
         row.pack(fill="x", pady=S(9))
         sw = Switch(row, self.selected[f.key], lambda v, k=f.key: self._toggle_feature(k, v), bg=theme.SURFACE)
         sw.pack(side="left", padx=(0, S(16)))
         tag = Pill(row, "unverified", "warn", bg=theme.SURFACE, dot=False, height=22, role="caption_bold")
         tag.pack(side="right", padx=(S(12), 0))
-        txt = tk.Frame(row, bg=theme.SURFACE)
+        txt = Box(row, bg=theme.SURFACE)
         txt.pack(side="left", fill="x", expand=True)
         title = label(txt, f.label, "body_bold", theme.TEXT, theme.SURFACE)
         title.pack(fill="x")
@@ -174,7 +170,7 @@ class PatchPage(Page):
         self._rows[f.key] = {"switch": sw, "tag": tag, "title": title, "tip": tip_sw, "feature": f}
 
     def _build_actions(self) -> None:
-        row = self.actions = tk.Frame(self.main, bg=theme.BG)
+        row = self.actions = Box(self.main, bg=theme.BG)
         # the primary button's glow margin is absorbed by Page.bleed so its visible edge lines up with the cards
         self.patch_btn = Button(row, "Patch Discord", lambda: self.start_patch(False), kind="primary", icon="power",
                                 width=216, height=50, bg=theme.BG, role="button")
@@ -194,14 +190,11 @@ class PatchPage(Page):
         """'License required' call-to-action, shown above everything while unlicensed."""
         card = self.banner = Card(self.main, pad=18, pad_y=14, accent=theme.ACCENT_TEXT)
         b = card.body
-        icon = tk.Label(b, bg=theme.SURFACE, bd=0)
-        icon.image = ImageTk.PhotoImage(render.channel_tile(S(40), theme.ACCENT_TEXT, theme.ACCENT_SOFT))
-        icon.configure(image=icon.image)
-        icon.pack(side="left", padx=(0, S(14)))
+        GlassIcon(b, render.channel_tile(S(40), theme.ACCENT_TEXT)).pack(side="left", padx=(0, S(14)))
         self.activate_btn = Button(b, "Activate license", lambda: self.app.navigate("license"), kind="secondary",
                                    icon="license", height=40, bg=theme.SURFACE)
         self.activate_btn.pack(side="right")          # fixed-size items first, then the expanding text
-        mid = tk.Frame(b, bg=theme.SURFACE)
+        mid = Box(b, bg=theme.SURFACE)
         mid.pack(side="left", fill="x", expand=True)
         label(mid, "Patching is locked", "heading", theme.TEXT, theme.SURFACE).pack(fill="x")
         WrapLabel(mid, "Activate a developer-issued license to patch. Turning the patch off and restoring "
@@ -209,8 +202,8 @@ class PatchPage(Page):
                                                                                               padx=(0, S(12)))
 
     def _build_progress(self) -> None:
-        self.progress = tk.Frame(self.main, bg=theme.BG)
-        top = tk.Frame(self.progress, bg=theme.BG)
+        self.progress = Box(self.main, bg=theme.BG)
+        top = Box(self.progress, bg=theme.BG)
         top.pack(fill="x")
         self.step_text = label(top, "", "body_bold", theme.TEXT, theme.BG)
         self.step_text.pack(side="left")
@@ -228,7 +221,7 @@ class PatchPage(Page):
         if mode == "loading":
             self.loading.pack(fill="x", pady=S(8), padx=S(self.bleed))
         elif mode == "empty":
-            self.empty.pack(fill="x", padx=S(self.bleed))
+            self.empty.pack(fill="x")
         else:
             self.main.pack(fill="x")
         self.mode = mode
@@ -343,8 +336,7 @@ class PatchPage(Page):
         self.version_label.configure(text=f"Version {inst.app_version}" if inst.app_version else "")
         self.path_label.configure(text=shorten_path(inst.module_dir, 40 if len(self.installs) > 1 else 58))
         self.path_tip.set_text(inst.module_dir)
-        self.tile.image = ImageTk.PhotoImage(render.channel_tile(S(46), fg, soft))
-        self.tile.configure(image=self.tile.image)
+        self.tile.set_image(render.channel_tile(S(46), fg))
         self.state_pill.set(st.pill.text, st.pill.tone)
         if rebuild or len(self.installs) != len(getattr(self, "_chip_labels", [])):
             self._chip_labels = [i.channel for i in self.installs]
@@ -378,7 +370,7 @@ class PatchPage(Page):
         self.restore_btn.set_enabled(ctl.restore_enabled)
         self.master_switch.set_enabled(ctl.master_enabled)
         if ctl.show_activate:
-            self.banner.pack(fill="x", pady=(0, S(theme.GAP)), padx=S(self.bleed), before=self.install_card)
+            self.banner.pack(fill="x", pady=(0, max(0, S(theme.GAP) - self.banner.m[1] - self.banner.m[3])), before=self.install_card)
         else:
             self.banner.pack_forget()
 

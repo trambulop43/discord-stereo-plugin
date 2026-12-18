@@ -2,10 +2,6 @@
 from __future__ import annotations
 
 import tkinter as tk
-from typing import Optional
-
-from PIL import ImageTk
-
 from .. import render, theme
 from ..theme import S
 from ..viewmodel import (
@@ -17,7 +13,7 @@ from ..viewmodel import (
     license_headline,
     looks_like_token,
 )
-from ..widgets import Button, Card, Pill, WrapLabel, divider, label, make_entry
+from ..widgets import Box, Button, Card, GlassIcon, Pill, WrapLabel, label, make_entry
 from .base import Page
 
 _STATE_STYLE = {
@@ -35,7 +31,6 @@ class LicensePage(Page):
 
     def __init__(self, app, parent):
         super().__init__(app, parent)
-        self._photo: Optional[ImageTk.PhotoImage] = None
         self._mid = ""
         self._build_state()
         self._build_machine()
@@ -47,11 +42,11 @@ class LicensePage(Page):
     def _build_state(self) -> None:
         card = self.state_card = Card(self.col, pad=20, pad_y=18)
         b = card.body
-        self.icon_lbl = tk.Label(b, bg=theme.SURFACE, bd=0)
+        self.icon_lbl = GlassIcon(b, None, bg=theme.SURFACE)
         self.icon_lbl.pack(side="left", padx=(0, S(16)))
         self.badge = Pill(b, "Not activated", "muted", bg=theme.SURFACE, height=28, role="label")
         self.badge.pack(side="right", anchor="n")
-        mid = tk.Frame(b, bg=theme.SURFACE)
+        mid = Box(b, bg=theme.SURFACE)
         mid.pack(side="left", fill="x", expand=True)
         self.state_title = label(mid, "", "title", theme.TEXT, theme.SURFACE)
         self.state_title.pack(fill="x")
@@ -65,12 +60,12 @@ class LicensePage(Page):
         label(b, "Your machine ID", "heading", theme.TEXT, theme.SURFACE).pack(fill="x")
         WrapLabel(b, "Send this to the developer to request a key. It identifies this PC without revealing "
                      "anything personal.", "label", theme.TEXT_3, theme.SURFACE).pack(fill="x", pady=(S(3), S(12)))
-        row = tk.Frame(b, bg=theme.SURFACE)
+        row = Box(b, bg=theme.SURFACE)
         row.pack(fill="x")
         self.copy_btn = Button(row, "Copy", self._copy, kind="secondary", icon="copy", height=44, bg=theme.SURFACE,
                                width=104)
         self.copy_btn.pack(side="right", padx=(S(10), 0), anchor="n")
-        box = Card(row, fill=theme.SURFACE_2, border=theme.BORDER, bg=theme.SURFACE, radius=10, pad=14, pad_y=11)
+        box = Card(row, kind="inset", radius=10, pad=14, pad_y=11)
         box.pack(side="left", fill="x", expand=True)
         self.mid_label = label(box.body, "loading\u2026", "mono", theme.TEXT, theme.SURFACE_2)
         self.mid_label.pack(fill="x")
@@ -83,7 +78,7 @@ class LicensePage(Page):
         self.act_title.pack(fill="x")
         WrapLabel(b, "Paste the key you received from the developer.", "label", theme.TEXT_3,
                   theme.SURFACE).pack(fill="x", pady=(S(3), S(12)))
-        row = tk.Frame(b, bg=theme.SURFACE)
+        row = Box(b, bg=theme.SURFACE)
         row.pack(fill="x")
         self.activate_btn = Button(row, "Activate", self._activate, kind="primary", height=44, width=120,
                                    bg=theme.SURFACE, padx=18)
@@ -93,7 +88,7 @@ class LicensePage(Page):
         self.paste_btn.pack(side="right", padx=(S(8), 0))
         self.entry = make_entry(row, "Paste license key here", height=44)
         self.entry.pack(side="left", fill="x", expand=True)
-        self.entry.bind("<Return>", lambda e: self._activate())
+        self.entry.on_return(self._activate)
         self.msg = WrapLabel(b, "", "label", theme.TEXT_3, theme.SURFACE)   # packed only while it has text
         self.add(card)
 
@@ -101,11 +96,10 @@ class LicensePage(Page):
     def render(self, info: LicenseInfo) -> None:
         icon, tone = _STATE_STYLE.get(info.state, _STATE_STYLE["none"])
         fg, soft = theme.TONES[tone]
-        tile = render.rounded_rect(S(52), S(52), S(15), soft, theme.mix(soft, fg, 0.35), 1).copy()
+        tile = render.rounded_rect(S(52), S(52), S(15), fg, fg, 1, alpha=0.15, outline_alpha=0.42).copy()
         g = render.icon(icon, S(28), fg)
         tile.alpha_composite(g, ((tile.width - g.width) // 2, (tile.height - g.height) // 2))
-        self._photo = ImageTk.PhotoImage(tile)
-        self.icon_lbl.configure(image=self._photo)
+        self.icon_lbl.set_image(tile)
         title, detail = license_headline(info)
         if info.state == "licensed" and info.features:
             detail = f"Patching is unlocked on this machine. Includes: {', '.join(info.features)}."
@@ -120,7 +114,7 @@ class LicensePage(Page):
 
     def on_show(self) -> None:
         self.app.reload_license()
-        self.after(60, self.entry.focus_set) if not self.app.license.valid else None
+        self.after(60, self.entry.focus_entry) if not self.app.license.valid else None
 
     def _load_machine_id(self) -> None:
         self.app.runner.submit(self.app.backend.machine_id, self._got_mid,
@@ -149,9 +143,8 @@ class LicensePage(Page):
         except tk.TclError:
             self._message("The clipboard is empty.", "warn")
             return
-        self.entry.delete(0, "end")
-        self.entry.insert(0, clean_token(text))
-        self.entry.focus_set()
+        self.entry.set_text(clean_token(text))
+        self.entry.focus_entry()
 
     def _message(self, text: str, tone: str = "muted") -> None:
         fg = theme.TONES.get(tone, theme.TONES["muted"])[0]
@@ -162,10 +155,10 @@ class LicensePage(Page):
             self.msg.pack_forget()
 
     def _activate(self) -> None:
-        token = clean_token(self.entry.get())
+        token = clean_token(self.entry.get_text())
         if not token:
             self._message("Paste your key first.", "warn")
-            self.entry.focus_set()
+            self.entry.focus_entry()
             return
         if not looks_like_token(token):
             self._message("That does not look like a license key. Keys are one long line containing a single dot.",
@@ -185,7 +178,7 @@ class LicensePage(Page):
     def _done(self, info: LicenseInfo) -> None:
         self._reset_btn()
         if info.valid:
-            self.entry.delete(0, "end")
+            self.entry.clear()
             self._message("Key accepted. Patching is unlocked.", "ok")
             self.app.log.add("ok", "License activated.")
             self.app.toasts.show("Patching is unlocked on this machine.", "ok", "License activated")

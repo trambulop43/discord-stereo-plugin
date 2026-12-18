@@ -1,13 +1,9 @@
 """About page: version, ToS warning, how it behaves; demo scenario picker in demo mode."""
 from __future__ import annotations
 
-import tkinter as tk
-
-from PIL import ImageTk
-
 from .. import render, theme
 from ..theme import S
-from ..widgets import Card, ChipGroup, Pill, WrapLabel, label
+from ..widgets import Box, Card, ChipGroup, GlassIcon, Pill, WrapLabel, label
 from .base import Page
 
 TOS_TITLE = "Modding Discord violates its Terms of Service"
@@ -32,24 +28,21 @@ class AboutPage(Page):
         from .. import __version__
 
         # brand row
-        brand = tk.Frame(self.col, bg=theme.BG)
-        brand.pack(fill="x", pady=(0, S(theme.GAP)))
-        self._logo = ImageTk.PhotoImage(render.logo_mark(S(72)))
-        tk.Label(brand, image=self._logo, bg=theme.BG, bd=0).pack(side="left", padx=(0, S(18)))
-        col = tk.Frame(brand, bg=theme.BG)
+        brand = Box(self.col, bg=theme.BG)
+        brand.pack(fill="x", pady=(0, S(theme.GAP)), padx=S(self.bleed))
+        GlassIcon(brand, render.logo_mark(S(72)), bg=theme.BG).pack(side="left", padx=(0, S(18)))
+        col = Box(brand, bg=theme.BG)
         col.pack(side="left")
         label(col, "StereoPatch", "title", theme.TEXT, theme.BG).pack(fill="x")
         label(col, "Discord voice module patcher", "body", theme.TEXT_2, theme.BG).pack(fill="x", pady=(S(2), S(8)))
         Pill(col, f"Version {__version__}", "accent", bg=theme.BG, dot=False, height=24).pack(anchor="w")
 
         # ToS warning
-        warn = Card(self.col, pad=20, pad_y=18, fill=theme.SURFACE, border=theme.mix(theme.BORDER, theme.WARN, 0.4),
-                    accent=theme.WARN)
+        warn = Card(self.col, pad=20, pad_y=18, accent=theme.WARN)
         wb = warn.body
-        top = tk.Frame(wb, bg=theme.SURFACE)
+        top = Box(wb, bg=theme.SURFACE)
         top.pack(fill="x")
-        self._warn_icon = ImageTk.PhotoImage(render.icon("alert", S(22), theme.WARN))
-        tk.Label(top, image=self._warn_icon, bg=theme.SURFACE, bd=0).pack(side="left", padx=(S(4), S(12)))
+        GlassIcon(top, render.icon("alert", S(22), theme.WARN)).pack(side="left", padx=(S(4), S(12)))
         label(top, TOS_TITLE, "heading", theme.WARN, theme.SURFACE).pack(side="left")
         WrapLabel(wb, TOS_BODY, "body", theme.TEXT_2, theme.SURFACE).pack(fill="x", pady=(S(8), 0), padx=(S(4), 0))
         self.add(warn)
@@ -57,9 +50,9 @@ class AboutPage(Page):
         # principles
         card = Card(self.col, pad=20, pad_y=16)
         for i, (head, text) in enumerate(POINTS):
-            row = tk.Frame(card.body, bg=theme.SURFACE)
+            row = Box(card.body, bg=theme.SURFACE)
             row.pack(fill="x", pady=(0 if i == 0 else S(12), 0))
-            label(row, head, "body_bold", theme.TEXT, theme.SURFACE, width=10).pack(side="left", anchor="n")
+            label(row, head, "body_bold", theme.TEXT, theme.SURFACE, width=12).pack(side="left", anchor="n")
             WrapLabel(row, text, "body", theme.TEXT_2, theme.SURFACE).pack(side="left", fill="x", expand=True)
         self.add(card)
 
@@ -67,7 +60,7 @@ class AboutPage(Page):
         if app.backend.demo:
             from ..demo_backend import SCENARIOS
 
-            demo = Card(self.col, pad=20, pad_y=16, fill=theme.SURFACE, border=theme.mix(theme.BORDER, theme.CYAN, 0.35))
+            demo = Card(self.col, pad=20, pad_y=16, accent=theme.CYAN)
             label(demo.body, "Demo mode", "heading", theme.CYAN, theme.SURFACE).pack(fill="x")
             WrapLabel(demo.body, "Nothing here touches Discord or your disk. Switch scenario to preview each state.",
                       "label", theme.TEXT_3, theme.SURFACE).pack(fill="x", pady=(S(3), S(10)))

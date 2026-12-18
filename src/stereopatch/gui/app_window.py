@@ -7,14 +7,25 @@ from typing import Callable, Dict, List, Optional
 
 from PIL import ImageTk
 
-from . import __version__, render, theme
+from . import __version__, glass, render, theme
 from .backend import Backend
 from .runner import TaskRunner
 from .theme import S
 from .viewmodel import LicenseInfo, LogBuffer
-from .widgets import NavButton, Pill, ToastManager, confirm_dialog, label, set_dark_titlebar, tween
+from .widgets import (
+    Box,
+    GlassIcon,
+    NavButton,
+    Pill,
+    SidebarHost,
+    ToastManager,
+    confirm_dialog,
+    label,
+    set_dark_titlebar,
+    tween,
+)
 
-SIDEBAR_BG = "#0B0D12"
+SIDEBAR_BG = "#0C0D15"   # flat fallback only; the real sidebar is a frosted pane
 
 NAV = (
     ("patch", "Patch", "patch"),
@@ -43,11 +54,14 @@ class AppWindow:
         self._building = True
 
         root = self.root
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        # one window-wide backdrop (sharp + blurred twin), big enough that resizing never re-renders it
+        self.backdrop = glass.WindowBackdrop(min(sw, S(2000)), min(sh, S(1200)))
+        self.glass = glass.install(root)
         root.title("StereoPatch")
         root.configure(bg=theme.BG)
         w, h = size or (theme.WIN_W, theme.WIN_H)
         root.minsize(S(theme.MIN_W), S(theme.MIN_H))
-        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
         w, h = min(S(w), sw - S(40)), min(S(h), sh - S(80))
         root.geometry(f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 3)}")
         self._icon = ImageTk.PhotoImage(render.app_icon(64))
@@ -58,12 +72,13 @@ class AppWindow:
         self._build_sidebar()
         self.content = tk.Frame(root, bg=theme.BG, bd=0, highlightthickness=0)
         self.content.pack(side="left", fill="both", expand=True)
-        self.toasts = ToastManager(root)
+        self.toasts = ToastManager(root, self.backdrop)
         self._build_pages()
 
         for i, (key, _t, _i) in enumerate(NAV, start=1):
             root.bind(f"<Control-Key-{i}>", lambda e, k=key: self.navigate(k))
         root.bind("<F5>", lambda e: self.pages["patch"].reload())
+        root.bind("<Configure>", lambda e: self.glass.note_resize() if e.widget is root else None, add="+")
         root.protocol("WM_DELETE_WINDOW", self._on_close)
 
         self.log.add("info", f"StereoPatch {__version__} started ({'demo' if backend.demo else 'live'} backend).")
@@ -73,6 +88,7 @@ class AppWindow:
         self._building = False
         self.navigate(start_page, animate=False)
         root.update_idletasks()
+        self.glass.refresh_now(self.sidebar)
         set_dark_titlebar(root)
         root.deiconify()
         root.after(30, self._pump)
@@ -99,22 +115,20 @@ class AppWindow:
             return LicenseInfo(state="invalid", valid=False, reason=str(exc))
 
     def _build_sidebar(self) -> None:
-        sb = tk.Frame(self.root, bg=SIDEBAR_BG, width=S(theme.SIDEBAR_W), bd=0, highlightthickness=0)
+        sb = SidebarHost(self.root, self.backdrop, S(theme.SIDEBAR_W))
         sb.pack(side="left", fill="y")
         sb.pack_propagate(False)
-        tk.Frame(self.root, bg=theme.BORDER, width=1, bd=0).pack(side="left", fill="y")
         self.sidebar = sb
 
-        brand = tk.Frame(sb, bg=SIDEBAR_BG)
-        brand.pack(fill="x", padx=S(18), pady=(S(24), S(26)))
-        self._brand_img = ImageTk.PhotoImage(render.logo_mark(S(38)))
-        tk.Label(brand, image=self._brand_img, bg=SIDEBAR_BG, bd=0).pack(side="left")
-        words = tk.Frame(brand, bg=SIDEBAR_BG)
+        brand = Box(sb, bg=SIDEBAR_BG)
+        brand.pack(fill="x", padx=S(18), pady=(S(26), S(28)))
+        GlassIcon(brand, render.logo_mark(S(38)), bg=SIDEBAR_BG).pack(side="left")
+        words = Box(brand, bg=SIDEBAR_BG)
         words.pack(side="left", padx=(S(11), 0))
         label(words, "StereoPatch", "heading", theme.TEXT, SIDEBAR_BG).pack(fill="x")
         label(words, "voice module", "caption", theme.TEXT_3, SIDEBAR_BG).pack(fill="x")
 
-        nav = tk.Frame(sb, bg=SIDEBAR_BG)
+        nav = Box(sb, bg=SIDEBAR_BG)
         nav.pack(fill="x", padx=S(12))
         buttons: List[NavButton] = []
         for key, text, icon in NAV:
@@ -127,8 +141,8 @@ class AppWindow:
             b.bind("<Down>", lambda e, i=i: buttons[(i + 1) % len(buttons)].focus_set())
             b.bind("<Up>", lambda e, i=i: buttons[(i - 1) % len(buttons)].focus_set())
 
-        bottom = tk.Frame(sb, bg=SIDEBAR_BG)
-        bottom.pack(side="bottom", fill="x", padx=S(18), pady=(0, S(20)))
+        bottom = Box(sb, bg=SIDEBAR_BG)
+        bottom.pack(side="bottom", fill="x", padx=S(18), pady=(0, S(22)))
         self.version_label = label(bottom, f"v{__version__}", "caption", theme.TEXT_3, SIDEBAR_BG)
         self.version_label.pack(side="bottom", anchor="w", pady=(S(10), 0))
         self.lic_pill = Pill(bottom, "Not activated", "muted", bg=SIDEBAR_BG, height=26, role="caption_bold")
@@ -155,15 +169,16 @@ class AppWindow:
         page = self.pages[key]
         if old is not None:
             old.place_forget()
-        page.place(x=S(16) if animate else 0, y=0, relwidth=1.0, relheight=1.0)
+        page.place(x=0, y=0, relwidth=1.0, relheight=1.0)
         page.lift()
         self.current = key
         for k, b in self.nav.items():
             b.set_active(k == key)
         page.scroll.scroll_top()
+        self.glass.refresh_now(page)       # paint the glass before the page becomes visible
         page.on_show()
         if animate:
-            tween(page, 170, lambda p: page.place_configure(x=int(S(16) * (1 - p))))
+            page.scroll.slide_in(S(18))
 
     def confirm(self, title: str, message: str, confirm_text: str = "Continue", *, danger: bool = False,
                 detail: Optional[str] = None) -> bool:
@@ -209,7 +224,8 @@ class AppWindow:
     # ------------------------------------------------------------------ loop
     def _pump(self) -> None:
         self.runner.pump()
-        self.root.after(30, self._pump)
+        # poll fast while work is running, slowly when idle (keeps idle CPU near zero)
+        self.root.after(33 if self.runner.busy else 100, self._pump)
 
     def _on_close(self) -> None:
         if self.runner.busy:
@@ -228,6 +244,10 @@ class AppWindow:
         for _ in range(rounds):
             self.root.update_idletasks()
             self.runner.pump()
+            self.root.update()
+        for _ in range(3):                  # let the glass catch up with the final layout
+            self.glass.flush_now()
+            self.root.update_idletasks()
             self.root.update()
 
 

@@ -11,41 +11,45 @@ import sys
 from typing import Dict, Tuple
 
 # --------------------------------------------------------------------------
-# Palette. Near-black base, layered surfaces, one confident violet accent with
-# a cyan counter-tone used sparingly (glow, progress, focus ring).
+# Palette (glassmorphism). A deep gradient-mesh backdrop (see render.build_backdrop) with frosted
+# panels floating over it. The flat colours below are (a) fallbacks used before a surface has been
+# rendered / for popups with nothing to sample and (b) the colours text and tones are tuned against.
+# Text colours are checked for WCAG AA against the *brightest* pixel a glass pane can show
+# (render.GLASS_CEILING), see tests/test_gui_theme_render.py.
 # --------------------------------------------------------------------------
-BG = "#0E1015"          # window / page background
-SURFACE = "#151821"     # cards
-SURFACE_2 = "#1C202B"   # raised: inputs, active nav, inner chips
-SURFACE_3 = "#252A39"   # hover on surface-2
-BORDER = "#262B38"      # 1px subtle border
-BORDER_STRONG = "#353B4E"
+BG = "#0A0B11"          # base under the mesh / window background
+SURFACE = "#171A28"     # mean colour of a frosted pane (fallback)
+SURFACE_2 = "#1D2130"   # raised fallback: inputs, active nav
+SURFACE_3 = "#282D41"   # hover fallback
+BORDER = "#2E3348"      # hairlines
+BORDER_STRONG = "#41486A"
+FIELD = "#0B0C13"       # sunken inputs / console (opaque on purpose: real text caret + selection)
 
-TEXT = "#ECEEF5"        # primary text
-TEXT_2 = "#A6ACC0"      # secondary text
-TEXT_3 = "#8B93AA"      # muted / captions (AA on every surface)
+TEXT = "#F3F5FC"        # primary text
+TEXT_2 = "#C3C9DC"      # secondary text
+TEXT_3 = "#A0A8C2"      # muted / captions
 TEXT_ON_ACCENT = "#FFFFFF"
 
 ACCENT = "#6D4AFF"          # violet (button mid-tone)
 ACCENT_LO = "#5A45F0"       # gradient start (indigo)
 ACCENT_HI = "#7C4DFF"       # gradient end (violet)
 ACCENT_PRESSED = "#4B38D6"
-ACCENT_TEXT = "#9C8FFF"     # accent used as text on dark surfaces
-ACCENT_SOFT = "#241F4D"     # tinted background for accent chips
-CYAN = "#37D5F2"            # counter-tone: focus ring, progress glow
-CYAN_SOFT = "#10303A"
+ACCENT_TEXT = "#B7ABFF"     # accent used as text on glass
+ACCENT_SOFT = "#2A2460"     # tinted background fallback for accent chips
+CYAN = "#5DE2FB"            # counter-tone: focus ring, progress glow
+CYAN_SOFT = "#123845"
 
-OK = "#3DD68C"
-OK_SOFT = "#112B22"
-WARN = "#F5B84B"
-WARN_SOFT = "#33280F"
-ERROR = "#FF6B7A"
-ERROR_SOFT = "#38171C"
+OK = "#58E3A8"
+OK_SOFT = "#133628"
+WARN = "#FFC96B"
+WARN_SOFT = "#3D2F12"
+ERROR = "#FF8C99"
+ERROR_SOFT = "#40191F"
 
 FOCUS_RING = CYAN
 
 TONES: Dict[str, Tuple[str, str]] = {
-    # tone -> (foreground, soft background)
+    # tone -> (foreground, soft background fallback)
     "ok": (OK, OK_SOFT),
     "warn": (WARN, WARN_SOFT),
     "error": (ERROR, ERROR_SOFT),
@@ -56,15 +60,15 @@ TONES: Dict[str, Tuple[str, str]] = {
 }
 
 CHANNEL_COLORS = {
-    "Stable": ("#9C8FFF", "#241F4D"),
-    "PTB": ("#37D5F2", "#10303A"),
-    "Canary": ("#F5B84B", "#33280F"),
+    "Stable": ("#B7ABFF", "#2A2460"),
+    "PTB": ("#5DE2FB", "#123845"),
+    "Canary": ("#FFC96B", "#3D2F12"),
 }
 
 # --------------------------------------------------------------------------
 # Geometry (logical px; multiply with S()).
 # --------------------------------------------------------------------------
-RADIUS_CARD = 14
+RADIUS_CARD = 16
 RADIUS_CONTROL = 10
 RADIUS_PILL = 99
 PAD_PAGE = 28

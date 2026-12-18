@@ -33,8 +33,9 @@ class LogPage(Page):
         self.clear_btn = Button(self.head_right, "Clear", self._clear, kind="ghost", icon="trash", height=38,
                                 bg=theme.BG, padx=14)
         self.clear_btn.pack(side="left")
-        self.box = make_textbox(self.col, height=360)
-        self.box.pack(fill="both", expand=True)
+        self.view = make_textbox(self.col, height=360)
+        self.view.pack(fill="both", expand=True, padx=S(self.bleed))
+        self.box = self.view.text
         self.scroll.canvas.bind("<Configure>", self._fit, add="+")
         self.box.bind("<Key>", self._block_edit)
         for level, color in _LEVEL_COLORS.items():
@@ -47,8 +48,8 @@ class LogPage(Page):
 
     def _fit(self, e: tk.Event) -> None:
         """Make the log fill the window (the textbox scrolls itself)."""
-        header = self.head.winfo_reqheight() + S(24 + 28 + theme.GAP)
-        self.box.configure(height=max(240, int((e.height - header) / max(1.0, theme.scale()))))
+        header = self.head.winfo_reqheight() + S(26 + 30 + theme.GAP)
+        self.view.set_height(e.height - header)
 
     def _block_edit(self, e: tk.Event):
         # read-only, but keep Ctrl+C / Ctrl+A / navigation working

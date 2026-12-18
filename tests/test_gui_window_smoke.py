@@ -91,7 +91,7 @@ def test_activate_unlocks_patching(win):
     lic = win.pages["license"]
     patch = win.pages["patch"]
     _settle(win, lambda: patch.loaded)
-    lic.entry.insert(0, DEMO_SAMPLE_TOKEN)
+    lic.entry.set_text(DEMO_SAMPLE_TOKEN)
     lic._activate()
     _settle(win, lambda: win.license.valid)
     _settle(win, lambda: patch.patch_btn.enabled)
