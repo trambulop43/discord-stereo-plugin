@@ -159,8 +159,9 @@ class Manager:
     their last image meanwhile (cards show their flat fallback colour in newly exposed areas).
     """
 
-    QUIET = 0.10        # seconds without Configure events before refreshing
-    MAX_WAIT = 0.60     # never starve a refresh longer than this
+    QUIET = 0.12        # seconds without Configure events before refreshing
+    MAX_WAIT = 3.0      # never starve a refresh longer than this (a very long drag)
+    SLICE = 0.030       # seconds of rendering per tick; the rest continues on the next tick (UI stays live)
 
     def __init__(self, root: tk.Misc):
         self.root = root
@@ -189,8 +190,14 @@ class Manager:
         items = sorted(self.pending.values(), key=_depth)
         self.pending.clear()
         done: Set[int] = set()
-        for w in items:
-            self.refresh(w, done)
+        deadline = time.monotonic() + self.SLICE
+        for i, w in enumerate(items):
+            if i and time.monotonic() > deadline:       # out of budget: carry the rest over
+                for rest in items[i:]:
+                    self.pending[id(rest)] = rest
+                self._after = self.root.after(1, self._flush)
+                return
+            self.refresh(w, done, deadline=deadline)
 
     def flush_now(self) -> None:
         """Run the pending pass immediately (tests, screenshots, first paint)."""
@@ -206,11 +213,21 @@ class Manager:
         for w in items:
             self.refresh(w, done)
 
-    def refresh(self, widget: tk.Misc, done: Optional[Set[int]] = None, deep: bool = False) -> None:
-        """Refresh *widget* and descend into children only if it changed (or *deep*)."""
+    def refresh(self, widget: tk.Misc, done: Optional[Set[int]] = None, deep: bool = False,
+                deadline: Optional[float] = None) -> None:
+        """Refresh *widget* and descend into children only if it changed (or *deep*).
+
+        With a *deadline*, unprocessed nodes are handed back to the pending set when time is up
+        (they re-check their own stamps next tick, so nothing is lost)."""
         done = set() if done is None else done
         stack: List[tk.Misc] = [widget]
         while stack:
+            if deadline is not None and time.monotonic() > deadline and id(stack[0]) not in done:
+                for rest in stack:
+                    self.pending[id(rest)] = rest
+                if self._after is None and self.pending:
+                    self._after = self.root.after(1, self._flush)
+                return
             w = stack.pop(0)
             if id(w) in done:
                 continue

@@ -92,6 +92,7 @@ class AppWindow:
         set_dark_titlebar(root)
         root.deiconify()
         root.after(30, self._pump)
+        root.after(350, self._warm_pages)
         if fade:
             root.update_idletasks()
             root.after(40, lambda: tween(root, 220, lambda p: root.attributes("-alpha", p)))
@@ -222,6 +223,29 @@ class AppWindow:
             self.lic_pill.set("Locked", "accent")
 
     # ------------------------------------------------------------------ loop
+    def _warm_pages(self, pending: Optional[List[str]] = None) -> None:
+        """Paint the glass of the pages that are not visible yet, one per tick, underneath the current
+        page (it fully covers them), so the first visit to a page does not stall for ~0.3 s."""
+        if pending is None:
+            pending = [k for k in self.pages if k != self.current]
+        while pending and (pending[0] == self.current or getattr(self.pages[pending[0]], "_warm", False)):
+            pending.pop(0)
+        if not pending:
+            return
+        key = pending.pop(0)
+        page = self.pages[key]
+        try:
+            page.place(x=0, y=0, relwidth=1.0, relheight=1.0)
+            page.lower()
+            self.glass.refresh_now(page)
+            page._warm = True
+        except tk.TclError:
+            return
+        finally:
+            if key != self.current:
+                page.place_forget()
+        self.root.after(60, lambda: self._warm_pages(pending))
+
     def _pump(self) -> None:
         self.runner.pump()
         # poll fast while work is running, slowly when idle (keeps idle CPU near zero)
