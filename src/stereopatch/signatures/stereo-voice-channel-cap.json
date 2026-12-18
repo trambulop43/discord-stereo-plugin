@@ -1,0 +1,16 @@
+{
+  "id": "stereo-voice-channel-cap",
+  "description": "EngineAudioTransport capture-format negotiation: ignore the JS-settable setVoiceChannelCountCap() clamp so capture channels = max sender channels (encoder) bounded only by the input device.",
+  "feature": "stereo",
+  "builds": [
+    "1.0.9274"
+  ],
+  "module_sha256": [
+    "2051E34987BD16A1C937A0F100EB4E4FD81BC13721B94894C3B5714EFCDD95B7"
+  ],
+  "status": "unverified",
+  "pattern": "41 B9 50 02 00 00 85 C9 75 ?? 8B 8F D0 FC 00 00 41 B9 E8 01 00 00 48 85 C9 74 ?? 49 39 CD 4C 0F 43 E9 49 8B 0A 49 39 CD 4C 0F 43 E9 4D 89 6E 28",
+  "patch": "?? ?? ?? ?? ?? ?? ?? ?? ?? ?? 31 C9 90 90 90 90 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ??",
+  "expect_matches": 1,
+  "notes": "Site: EngineAudioTransport capture-format negotiation function at RVA 0x147d70 (file 0x147170); edit at RVA 0x147ea2-0x147ea7 (file 0x1472a2). Evidence: Discord::SetVoiceChannelCountCap(uint32_t) (exported JS name setVoiceChannelCountCap, log 'EngineAudioTransport::SetVoiceChannelCountCap ', RVA 0x149ee0) stores its argument at [EngineAudioTransport+0xfcd0]; the constructor (RVA 0x145740) zeroes it ('no cap'). The reader is the only other access: for the voice stream kind the capture channel count becomes min(max over registered senders' channel count (the senders' encoders), cap if non-zero, input-device channels). Patch: 'mov ecx,[rdi+0xfcd0]' (8b 8f d0 fc 00 00) becomes 'xor ecx,ecx; nop x4' so the cap always reads as unset (the following 'test rcx,rcx; je' already skips the clamp). It is a no-op if the Discord client never sets a cap. What value the client passes cannot be determined statically. Confidence: HIGH on the logic; effect on a real client UNKNOWN. Untested at runtime."
+}

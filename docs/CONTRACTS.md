@@ -97,3 +97,42 @@ GUI and packaging call ONLY `app.py`, `license.py`, `discovery.py`.
 ## packaging (owner: packaging)
 `packaging/` dir: PyInstaller spec, `build.ps1`, installer logic in `src/stereopatch/selfinstall.py`
 (`install(silent, key)`, `uninstall()`), scheduled task name `StereoPatchRepatch`.
+
+---
+
+# Round 1 additions (as built; all backward compatible)
+
+## Signatures
+- `default` (bool, default `true`): `false` marks an opt-in signature. A plain `patch` applies only
+  default signatures. `--features X` applies every signature of feature X (opt-in ones included).
+  `--only id1,id2` applies exactly those ids and wins over `--features` (use it to bisect).
+- Opt-in today: `bitrate-*` (forces an encoder floor of 384 kbps) and `gain-ns-*` (noise suppression).
+- All signatures are `unverified` until a human confirms them by ear on an alt account.
+- `engine.select_signatures`, `engine.skip_reason`, `engine.normalize_only`; `plan`/`apply`/`app.run_patch`/
+  `app.preview` take `only=`. The license gate is asked about the features of the *selected* signatures.
+
+## Engine / app (core)
+- `PatchReport` has `outcome`, `error`, `wrote`, `sha_predicted`, `to_dict()`. Outcomes:
+  `applied | already | partial | no_signatures | signature_problem | locked | discord_running | error`.
+- Status `state`: `missing | patched | partial | original | update_needed | unknown`.
+- Turning it off: `app.run_disable` (= restore + persistent `user_disabled`), `app.run_enable` (= `run_patch`),
+  `app.is_user_disabled`, `app.repatch_allowed` (False when the user turned it off; the logon task honors it).
+  The flag lives in the manifest and in `<DiscordRoot>\stereopatch.state.json` so it survives Discord updates.
+- Restore, disable, status and preview never import `stereopatch.gate` and need no license.
+- `app.run_purge(install)` / `engine.purge`: delete backup, manifest, state file; refuses while patched.
+  `uninstall` calls it after a successful restore (not with `--keep-patch`).
+- Exit codes: 0 ok, 1 other error/usage, 2 no installs, 3 license, 4 signature problem, 5 Discord running,
+  6 installed but task/uninstall entry could not be created.
+
+## Licensing
+- Token store: `%APPDATA%\StereoPatch\license.key` (or `STEREOPATCH_HOME`). Machine id has no env override.
+- `LicenseResult.token_id`, `license.remove_token`, `has_feature`, `format_expiry`. A `"*"` entry in `feat` = all features.
+- `cli_license.register`: `license machine-id|status|install <token>|remove`.
+- The key generator and private key are NOT in git (`dev-private/`).
+
+## Packaging
+- Two exes from one spec: `StereoPatch.exe` (console; CLI + silent deploys, exit codes survive) and
+  `StereoPatchGUI.exe` (windowed; used by the logon task). `selfinstall.register` adds `install`
+  (`--silent --key --no-task/--pause-repatch`), `uninstall` (`--silent --keep-patch`), `repatch --silent`.
+- Changes on a machine: `%LocalAppData%\StereoPatch`, the license key under `%APPDATA%`, scheduled task
+  `StereoPatchRepatch` (per user, at logon), and an HKCU Apps & features uninstall entry. See `packaging/README.md`.
