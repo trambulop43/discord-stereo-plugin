@@ -102,13 +102,13 @@ Python lookup order: `-Python`, env `STEREOPATCH_PYTHON`, `<repo>\.venv`, `pytho
 
   A single exe that attaches to the parent console was rejected: a GUI-subsystem exe does not make `cmd` wait, loses its exit code in
   batch files, and needs fragile `AttachConsole` handling for redirected output.
-* Bundled: `customtkinter` data files (themes, fonts), `src/stereopatch/signatures/*.json` (to `stereopatch/signatures/`), a `hiddenimports`
+* Bundled: Pillow (the GUI draws its own glass look; `PIL.ImageTk` is a hidden import), `src/stereopatch/signatures/*.json` (to `stereopatch/signatures/`), a `hiddenimports`
   list built by walking `src/stereopatch` (so anything merged later is picked up) plus the modules named in `CONTRACTS.md`. While some of them
   do not exist yet, PyInstaller logs `ERROR: Hidden import ... not found`; that is expected and harmless until they are merged.
 * No UPX, version-info resource generated from `stereopatch.__version__`, optional `packaging\stereopatch.ico` is used if present.
 * `entry.py` calls `stereopatch.cli.main`; if the core CLI is not part of the build yet it falls back to the three self-install commands
   and says so on stderr, which lets a pre-integration build be smoke-tested.
-* The directory is named `packaging`; never add an `__init__.py` to it (it would shadow the `packaging` library that customtkinter uses).
+* The directory is named `packaging`; never add an `__init__.py` to it (it would shadow the `packaging` library that PyInstaller uses).
 
 ## Mass deployment
 

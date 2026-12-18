@@ -16,10 +16,14 @@ Get the newest build (early test builds are marked pre-release) from the **[Rele
 | File | What it is |
 |---|---|
 | `StereoPatch.exe` | Command-line tool. Everything works from this one file. |
-| `StereoPatchGUI.exe` | Desktop window. Not in the current release; it arrives with the GUI branch. |
+| `StereoPatchGUI.exe` | Desktop window (glass-style interface). Double-click to open; it does the same things as the CLI. |
 | `SHA256SUMS.txt` | Checksums. Check yours with `Get-FileHash .\StereoPatch.exe`. |
 
-No installer is needed. Put `StereoPatch.exe` anywhere and run it from a terminal.
+No installer is needed. Put the exe anywhere. Double-click `StereoPatchGUI.exe` for the window, or run `StereoPatch.exe` from a terminal.
+
+![Patch page](docs/screenshots/patch_active_on.jpg)
+
+The window has an on/off switch for the patch, per-feature toggles, an *Advanced* group for the opt-in patches, and a License page that shows your machine ID. Restore and the off switch work without a key. More screenshots are in [docs/screenshots](docs/screenshots). `StereoPatch.exe gui --demo` opens the window with fake data and changes nothing.
 
 **Windows may warn you.** The exe is not code-signed, so SmartScreen can say "Windows protected your PC"
 (choose *More info, then Run anyway*). Antivirus tools sometimes flag programs that edit another app's files.

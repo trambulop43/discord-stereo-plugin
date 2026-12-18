@@ -26,8 +26,8 @@ if (-not $Python -and (Test-Path "$Root\.venv\Scripts\python.exe")) { $Python = 
 if (-not $Python) { $Python = 'python' }
 Write-Host "Python: $Python"
 
-& $Python -c "import PyInstaller, customtkinter, cryptography; print('PyInstaller', PyInstaller.__version__)"
-if ($LASTEXITCODE -ne 0) { throw "PyInstaller/customtkinter/cryptography missing for $Python" }
+& $Python -c "import PyInstaller, PIL.ImageTk, cryptography; print('PyInstaller', PyInstaller.__version__)"
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller/Pillow/cryptography missing for $Python" }
 
 $Dist  = Join-Path $Root 'dist'
 $Work  = Join-Path $Root 'build'

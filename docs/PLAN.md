@@ -61,7 +61,7 @@ Goal: package can be mass-installed, but patching only activates with a develope
 | `agent/recon-stereo-hpf` | recon A | signatures for stereo + high-pass filter, `docs/RECON_stereo_hpf.md` |
 | `agent/recon-bitrate-gain` | recon B | signatures for bitrate cap + gain/filters, `docs/RECON_bitrate_gain.md` |
 | `agent/licensing` | licensing | client verifier + machine id + token store; private keygen in `dev-private/` |
-| `agent/gui` | gui | sleek dark GUI (`customtkinter`) |
+| `agent/gui` | gui | glassmorphism GUI (Tk + Pillow) |
 | `agent/packaging` | packaging | PyInstaller build, silent install/uninstall, scheduled task |
 
 Round 2: merge, resolve conflicts, integration tests, fix.
