@@ -53,7 +53,7 @@ def grab(win: AppWindow, path: Path, widget=None, settle: float = 0.35, top=None
         box = (l + 1, t + 1, r - 1, b - 1)     # drop the 1px shadow/border ring that shows the desktop behind
     img = ImageGrab.grab(bbox=box, all_screens=True)
     path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(path)
+    img.save(path, optimize=True)
     print(f"saved {path} {img.size}")
     return path
 
@@ -96,6 +96,25 @@ def run(outdir: Path) -> None:
     scenario("update")
     grab(win, outdir / "patch_update_needed.png")
 
+    scenario("custom")
+    grab(win, outdir / "patch_custom_set.png")
+
+    # Advanced group (collapsed by default): expanded in a taller window so the whole page is visible
+    scenario("licensed")
+    patch = win.pages["patch"]
+    if not patch.adv_open:
+        patch._toggle_advanced()
+    win.root.geometry("1040x1010+200+0")
+    win.update_now(10)
+    grab(win, outdir / "patch_advanced_expanded.png", settle=0.5)
+    patch._toggle_feature("bitrate", True)
+    win.update_now(4)
+    grab(win, outdir / "patch_advanced_bitrate_on.png", settle=0.3)
+    patch._toggle_feature("bitrate", False)
+    patch._toggle_advanced()
+    win.root.geometry("1040x820+200+80")
+    win.update_now(10)
+
     # keyboard focus ring + hover state
     scenario("licensed")
     win.pages["patch"].patch_btn.focus_force()
@@ -103,8 +122,13 @@ def run(outdir: Path) -> None:
     grab(win, outdir / "patch_keyboard_focus_and_hover.png")
     win.pages["patch"].dry_btn._leave()
 
+    # unlicensed: the banner makes the page taller than 820 px, so grab it in a taller window
+    win.root.geometry("1040x1010+200+0")
+    win.update_now(8)
     scenario("unlicensed")
-    grab(win, outdir / "patch_unlicensed_locked.png")
+    grab(win, outdir / "patch_unlicensed_locked.png", settle=0.5)
+    win.root.geometry("1040x820+200+80")
+    win.update_now(8)
 
     scenario("nodiscord")
     grab(win, outdir / "patch_no_discord.png")
@@ -151,6 +175,7 @@ def run(outdir: Path) -> None:
 
     # --- other pages -------------------------------------------------------
     win.confirm = lambda *a, **k: True   # type: ignore[assignment]
+    win.toasts.clear()
     win.set_demo_scenario("unlicensed")
     win.navigate("license", animate=False)
     win.update_now(8)

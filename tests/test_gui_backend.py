@@ -481,3 +481,17 @@ def test_demo_never_touches_the_disk(dm, monkeypatch):
         dm.activate(demo.DEMO_SAMPLE_TOKEN)
         dm.get_license()
         dm.machine_id()
+
+
+def test_demo_custom_scenario_is_an_active_custom_set():
+    b = demo.DemoBackend("custom", delay=0)
+    st = b.get_status(_first(b))
+    assert st.state == "partial" and st.custom_set and not st.patched
+    assert st.raw["signatures"]["demo-bitrate"] == "applied" and st.raw["signatures"]["demo-stereo"] == "skipped"
+    # patching only advanced features keeps it a custom set; adding the basic ones makes it a full patch
+    b2 = demo.DemoBackend("licensed", delay=0)
+    inst = _first(b2)
+    assert b2.run_patch(inst, ["bitrate"]).outcome == "applied"
+    assert b2.get_status(inst).state == "partial"
+    b2.run_patch(inst, ["stereo", "bitrate"])
+    assert b2.get_status(inst).patched and b2.get_status(inst).state == ""

@@ -6,6 +6,9 @@ from typing import Dict, List, Optional
 from .. import render, theme
 from ..theme import S
 from ..viewmodel import (
+    ADVANCED_KEYS,
+    ADVANCED_NOTE,
+    BASIC_KEYS,
     FEATURE_KEYS,
     STEP_LABELS,
     BackendError,
@@ -15,6 +18,7 @@ from ..viewmodel import (
     build_features,
     install_state,
     patch_controls,
+    report_headline,
     shorten_path,
     steps_for,
 )
@@ -54,7 +58,8 @@ class PatchPage(Page):
         self.index = 0
         self.status = InstallStatus()
         self.features: List[FeatureInfo] = build_features({})
-        self.selected: Dict[str, bool] = {k: True for k in FEATURE_KEYS}
+        self.selected: Dict[str, bool] = {f.key: f.default_on for f in self.features}
+        self.adv_open = False
         self.busy = False
         self.loaded = False
         self.mode = "loading"
@@ -87,6 +92,7 @@ class PatchPage(Page):
         self._build_install_card()
         self._build_master_card()
         self._build_features_card()
+        self._build_advanced_card()
         self._build_actions()
         self._build_progress()
 
@@ -146,14 +152,54 @@ class PatchPage(Page):
         label(head, "choose what to apply", "caption", theme.TEXT_3, theme.SURFACE).pack(side="left", padx=(S(10), 0), pady=(S(2), 0))
         self.rows_frame = Box(b, bg=theme.SURFACE)
         self.rows_frame.pack(fill="x")
-        for i, f in enumerate(self.features):
-            self._make_row(f, first=(i == 0))
+        for i, f in enumerate(f for f in self.features if f.key in BASIC_KEYS):
+            self._make_row(f, self.rows_frame, first=(i == 0))
         self.add(card)
 
-    def _make_row(self, f: FeatureInfo, first: bool) -> None:
+    def _build_advanced_card(self) -> None:
+        """Opt-in features (forced 384 kbps bitrate, no noise suppression): collapsed and off by default."""
+        card = self.adv_card = Card(self.main, pad=20, pad_y=16)
+        b = card.body
+        head = Box(b, bg=theme.SURFACE)
+        head.pack(fill="x")
+        self.adv_btn = Button(head, "Show", self._toggle_advanced, kind="ghost", icon="chevron_down", height=34,
+                              bg=theme.SURFACE, padx=12)
+        self.adv_btn.pack(side="right")
+        self.adv_pill = Pill(head, "off", "muted", bg=theme.SURFACE, dot=False, height=22, role="caption_bold")
+        self.adv_pill.pack(side="right", padx=(S(12), S(8)))
+        title = label(head, "Advanced", "heading", theme.TEXT, theme.SURFACE)
+        title.pack(side="left")
+        label(head, "optional \u00b7 off by default", "caption", theme.TEXT_3, theme.SURFACE).pack(
+            side="left", padx=(S(10), 0), pady=(S(2), 0))
+        Tooltip(self.adv_btn, "Show or hide the optional features. They are never applied unless you turn them on.")
+        self.adv_body = Box(b, bg=theme.SURFACE)
+        note = Card(self.adv_body, kind="inset", radius=10, pad=14, pad_y=11)
+        note.pack(fill="x", pady=(S(12), S(4)))
+        GlassIcon(note.body, render.icon("alert", S(18), theme.WARN), bg=theme.SURFACE).pack(
+            side="left", anchor="n", padx=(0, S(10)), pady=(S(1), 0))
+        WrapLabel(note.body, ADVANCED_NOTE, "label", theme.TEXT_2, theme.SURFACE).pack(side="left", fill="x", expand=True)
+        self.adv_rows = Box(self.adv_body, bg=theme.SURFACE)
+        self.adv_rows.pack(fill="x")
+        for i, f in enumerate(f for f in self.features if f.key in ADVANCED_KEYS):
+            self._make_row(f, self.adv_rows, first=(i == 0))
+        self.add(card)
+
+    def _toggle_advanced(self) -> None:
+        self.adv_open = not self.adv_open
+        self._sync_advanced()
+
+    def _sync_advanced(self) -> None:
+        if self.adv_open:
+            self.adv_body.pack(fill="x")
+        else:
+            self.adv_body.pack_forget()
+        self.adv_btn.set_text("Hide" if self.adv_open else "Show")
+        self.adv_btn.set_icon("chevron_up" if self.adv_open else "chevron_down")
+
+    def _make_row(self, f: FeatureInfo, parent: Box, first: bool) -> None:
         if not first:
-            divider(self.rows_frame, theme.BORDER).pack(fill="x")
-        row = Box(self.rows_frame, bg=theme.SURFACE)
+            divider(parent, theme.BORDER).pack(fill="x")
+        row = Box(parent, bg=theme.SURFACE)
         row.pack(fill="x", pady=S(9))
         sw = Switch(row, self.selected[f.key], lambda v, k=f.key: self._toggle_feature(k, v), bg=theme.SURFACE)
         sw.pack(side="left", padx=(0, S(16)))
@@ -361,6 +407,9 @@ class PatchPage(Page):
             sw.set(self.selected[k] and not missing, animate=False)
             row["title"].configure(fg=theme.TEXT_3 if missing else theme.TEXT)
 
+        n_adv = sum(1 for k in ADVANCED_KEYS if self.selected[k] and self._rows[k]["feature"].signature != "missing")
+        self.adv_pill.set(f"{n_adv} on" if n_adv else "off", "warn" if n_adv else "muted")
+
         # actions
         ctl = patch_controls(st, lic.valid, self.busy, True)
         can_run = ctl.patch_enabled and bool(self._selected_features())
@@ -401,12 +450,15 @@ class PatchPage(Page):
             self.app.toasts.show("Turn on at least one feature first.", "warn")
             return
         if not dry_run:
+            detail = "The original module is backed up first. You can restore it at any time."
+            if "bitrate" in feats:
+                detail += " Forced bitrate sets a 384 kbps upload floor."
             ok = self.app.confirm(
                 "Close Discord and patch?",
                 f"Discord {inst.channel} has to be closed to patch its voice module. If it is running it will be "
                 "closed now, and any call in progress will end.",
                 "Close Discord & patch",
-                detail="The original module is backed up first. You can restore it at any time.")
+                detail=detail)
             if not ok:
                 return
         backend = self.app.backend
@@ -424,14 +476,13 @@ class PatchPage(Page):
             for line in report.results:
                 lvl = "ok" if line.status in ("applied", "already") else ("warn" if line.status == "skipped" else "error")
                 self.app.log.add(lvl, f"  {line.sig_id}: {line.status}" + (f" ({line.detail})" if line.detail else ""))
+            title, tone = report_headline(report, f"Patched {inst.title}")
             if report.ok:
                 self._finish("Dry run complete" if dry_run else "Patched", ok=True)
-                self.app.toasts.show(report.summary + ("" if dry_run else ". Restart Discord to use it."),
-                                     "info" if dry_run else "ok",
-                                     "Dry run complete" if dry_run else f"Patched {inst.title}")
+                self.app.toasts.show(report.summary + ("" if dry_run else ". Restart Discord to use it."), tone, title)
             else:
                 self._finish("Needs attention", ok=False)
-                self.app.toasts.show(report.summary, "error", "Patch did not complete")
+                self.app.toasts.show(report.summary, tone, title)
 
         self._begin(f"{action} on {inst.title}", steps_for("patch", dry_run))
         self.app.runner.submit(work, done, lambda e: self._failed(action, e))
@@ -471,7 +522,8 @@ class PatchPage(Page):
                 "This puts the backed-up original voice module back. Discord will be closed if it is running; "
                 "restart it afterwards.",
                 "Restore original",
-                detail="To keep the patch off after Discord updates, use the Patch active switch instead."):
+                detail="This also switches the patch off, so it stays off after Discord updates until you turn "
+                       "Patch active back on."):
             return
         backend = self.app.backend
         self._begin(f"restoring {inst.title}", ["restore", "verify"])

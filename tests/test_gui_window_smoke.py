@@ -95,3 +95,28 @@ def test_activate_unlocks_patching(win):
     lic._activate()
     _settle(win, lambda: win.license.valid)
     _settle(win, lambda: patch.patch_btn.enabled)
+
+
+def test_advanced_group_is_collapsed_and_off_by_default(win):
+    patch = win.pages["patch"]
+    _settle(win, lambda: patch.loaded)
+    assert not patch.adv_open and not patch.adv_body.winfo_ismapped()
+    assert patch.adv_pill.text == "off"
+    assert patch._selected_features() == ["stereo", "highpass", "gain"]      # nothing opt-in sneaks in
+    patch._toggle_advanced()
+    _settle(win, lambda: patch.adv_body.winfo_ismapped())
+    assert patch.adv_btn._text == "Hide"
+    patch._toggle_feature("bitrate", True)
+    assert patch.adv_pill.text == "1 on" and "bitrate" in patch._selected_features()
+    patch.start_patch(False)
+    _settle(win, lambda: not patch.busy and patch.status.patched)
+    assert patch.state_pill.text == "Active"
+
+
+def test_custom_set_scenario_reads_as_active(win):
+    patch = win.pages["patch"]
+    _settle(win, lambda: patch.loaded)
+    win.set_demo_scenario("custom")
+    _settle(win, lambda: patch.status.state == "partial")
+    assert patch.state_pill.text.startswith("Active") and patch.master_switch.get()
+    assert patch.patch_btn.enabled

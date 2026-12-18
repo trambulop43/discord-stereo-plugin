@@ -536,6 +536,29 @@ def summarize_report(report: Any, dry_run: bool = False) -> ReportInfo:
     )
 
 
+_HEADLINES: Dict[str, Tuple[str, str]] = {
+    "already": ("Already patched", "ok"),
+    "partial": ("Patched partly", "warn"),
+    "no_signatures": ("Nothing to patch for this build", "warn"),
+    "signature_problem": ("Build not supported", "error"),
+    "locked": ("Voice module is locked", "warn"),
+    "discord_running": ("Discord is still running", "warn"),
+    "error": ("Patch did not complete", "error"),
+}
+
+
+def report_headline(report: ReportInfo, patched_title: str = "Patched") -> Tuple[str, str]:
+    """(toast title, tone) for a finished patch / dry run."""
+    if report.ok:
+        if report.dry_run:
+            return "Dry run complete", "info"
+        return _HEADLINES["already"] if report.outcome == "already" else (patched_title, "ok")
+    if report.outcome in _HEADLINES:
+        return _HEADLINES[report.outcome]
+    return {"license": ("License required", "warn"), "running": ("Discord is still running", "warn"),
+            "signature": ("Build not supported", "error")}.get(report.kind, ("Patch did not complete", "error"))
+
+
 def restore_message(outcome: str, detail: str = "") -> Tuple[str, str]:
     """(friendly message, error kind) for a ``RestoreReport.outcome`` that was not ok."""
     d = (detail or "").strip()

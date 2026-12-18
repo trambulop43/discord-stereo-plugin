@@ -13,6 +13,7 @@ from typing import Dict, List, Optional, Sequence
 
 from .backend import Backend
 from .viewmodel import (
+    ADVANCED_KEYS,
     BackendError,
     FEATURE_KEYS,
     InstallInfo,
@@ -33,6 +34,7 @@ SCENARIOS = {
     "active": "Licensed, patch active on Stable",
     "off": "Licensed, patch turned off (original restored)",
     "update": "Licensed, Discord updated: patch needed again",
+    "custom": "Licensed, only the advanced features are applied (custom set)",
     "unlicensed": "No licence activated (Patch locked)",
     "expired": "Licence expired",
     "invalid": "Invalid licence",
@@ -87,6 +89,8 @@ class DemoBackend(Backend):
                     first.update(user_disabled=True, backup_present=True)
                 elif scenario == "update":
                     first.update(update_needed=True, backup_present=True)
+                elif scenario == "custom":
+                    first.update(backup_present=True, state="partial", features=("bitrate",))
             self._license = {
                 "expired": LicenseInfo("expired", False, "Demo User", int(time.time()) - 86400 * 9,
                                        (), "License expired"),
@@ -113,7 +117,11 @@ class DemoBackend(Backend):
     def get_status(self, install: InstallInfo) -> InstallStatus:
         with self._lock:
             s = dict(self._state.get(install.key, {}))
-        return InstallStatus(raw=dict(s, demo=True), **s)
+        applied = tuple(s.pop("features", ()) or ())
+        raw = dict(s, demo=True)
+        if s.get("state") == "partial":
+            raw["signatures"] = {f"demo-{k}": ("applied" if k in applied else "skipped") for k in FEATURE_KEYS}
+        return InstallStatus(raw=raw, **s)
 
     def feature_signatures(self, install: Optional[InstallInfo] = None) -> Dict[str, str]:
         return dict(_SIG_STATUS)
@@ -149,16 +157,19 @@ class DemoBackend(Backend):
         if not feats:
             raise BackendError("Select at least one feature.", "other")
         lines = [SigLine(f"demo-{f}", "applied", "demo: no bytes written") for f in feats]
+        only_advanced = all(f in ADVANCED_KEYS for f in feats)
         if dry_run:
             self._steps(progress, ["scan", "verify"])
             return ReportInfo(True, True, f"Dry run: {len(lines)} change(s) would be applied, 0 already in place",
-                              lines, "A1B2C3D4", "", "")
+                              lines, "A1B2C3D4", "", "", outcome="applied")
         self._steps(progress, ["close", "backup", "patch", "verify"])
         with self._lock:
             st = self._state.setdefault(install.key, {})
-            st.update(patched=True, backup_present=True, user_disabled=False, update_needed=False)
+            st.update(patched=not only_advanced, backup_present=True, user_disabled=False, update_needed=False,
+                      state="partial" if only_advanced else "", features=tuple(feats))
         return ReportInfo(True, False, f"{len(lines)} change(s) applied, 0 already in place", lines,
-                          "A1B2C3D4", "E5F6A7B8", install.module_dir + r"\discord_voice.node.stereopatch.bak")
+                          "A1B2C3D4", "E5F6A7B8", install.module_dir + r"\discord_voice.node.stereopatch.bak",
+                          outcome="applied")
 
     def run_enable(self, install, features, *, progress=None, log=None) -> ReportInfo:
         return self.run_patch(install, features, progress=progress, log=log)
@@ -168,14 +179,14 @@ class DemoBackend(Backend):
         self._steps(progress, ["close", "restore", "verify"])
         with self._lock:
             st = self._state.setdefault(install.key, {})
-            st.update(patched=False, user_disabled=True, update_needed=False)
+            st.update(patched=False, user_disabled=True, update_needed=False, state="", features=())
         return True
 
     def run_restore(self, install, *, progress=None, log=None) -> bool:
         self._steps(progress, ["restore", "verify"])
         with self._lock:
             st = self._state.setdefault(install.key, {})
-            st.update(patched=False, update_needed=False)
+            st.update(patched=False, update_needed=False, user_disabled=True, state="", features=())
         return True
 
     def is_user_disabled(self, install: InstallInfo) -> bool:

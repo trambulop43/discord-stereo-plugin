@@ -293,3 +293,17 @@ def test_log_buffer_listeners_and_limits():
     assert "line 4" in buf.as_text()
     buf.clear()
     assert buf.lines() == []
+
+
+def test_report_headline_picks_title_and_tone():
+    ok = vm.ReportInfo(True, False, "x", outcome="applied")
+    assert vm.report_headline(ok, "Patched Discord Stable") == ("Patched Discord Stable", "ok")
+    assert vm.report_headline(vm.ReportInfo(True, True, "x", outcome="applied")) == ("Dry run complete", "info")
+    assert vm.report_headline(vm.ReportInfo(True, False, "x", outcome="already")) == ("Already patched", "ok")
+    cases = {"discord_running": ("Discord is still running", "warn"), "locked": ("Voice module is locked", "warn"),
+             "signature_problem": ("Build not supported", "error"), "partial": ("Patched partly", "warn"),
+             "no_signatures": ("Nothing to patch for this build", "warn"), "error": ("Patch did not complete", "error")}
+    for outcome, want in cases.items():
+        assert vm.report_headline(vm.ReportInfo(False, False, "x", outcome=outcome)) == want
+    assert vm.report_headline(vm.ReportInfo(False, False, "x", kind="license"))[1] == "warn"
+    assert vm.report_headline(vm.ReportInfo(False, False, "x"))[0] == "Patch did not complete"

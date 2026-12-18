@@ -263,6 +263,10 @@ def icon(name: str, size: int, color: str) -> Image.Image:
         line([(9.5, 3.8), (14.5, 3.8)])
     elif name == "chevron":
         line([(9, 6), (15, 12), (9, 18)])
+    elif name == "chevron_down":
+        line([(6, 9.5), (12, 15.5), (18, 9.5)])
+    elif name == "chevron_up":
+        line([(6, 14.5), (12, 8.5), (18, 14.5)])
     return _down(img, (size, size))
 
 
