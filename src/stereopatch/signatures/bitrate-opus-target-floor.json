@@ -2,6 +2,7 @@
   "id": "bitrate-opus-target-floor",
   "description": "AudioEncoderOpusImpl::SetTargetBitrate clamp: raise the lower bound from 6000 to 384000 bps so the Opus encoder never runs below 384 kbps (the 64 kbps request from the client is lifted).",
   "feature": "bitrate",
+  "default": false,
   "builds": [
     "1.0.9274"
   ],

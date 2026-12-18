@@ -165,7 +165,8 @@ def cmd_patch(args: argparse.Namespace) -> int:
     reports = []
     for inst in installs:
         report = app.run_patch(inst, features, close_discord=close,
-                               dry_run=args.dry_run, confirm=confirm)
+                               dry_run=args.dry_run, confirm=confirm,
+                               only=getattr(args, "only", None))
         reports.append(report)
     codes = [_PATCH_EXIT.get(r.outcome, EXIT_ERROR) for r in reports]
     code = _worst(codes)
@@ -250,7 +251,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("patch", "patch the voice module (requires a license)", cmd_patch)
     p.add_argument("--dry-run", action="store_true", help="show what would change; write nothing")
     p.add_argument("--features", metavar="LIST",
-                   help=f"comma list of {','.join(signatures.FEATURES)} (default: all)")
+                   help=f"comma list of {','.join(signatures.FEATURES)}: every signature of those "
+                        "features (default: the default set, which leaves out opt-in "
+                        "signatures such as the bitrate floor and noise suppression)")
+    p.add_argument("--only", metavar="IDS",
+                   help="comma list of exact signature ids to apply (overrides --features); "
+                        "use it to bisect a bad patch")
     add("restore", "restore the original voice module and keep the patch off (no license needed)",
         cmd_restore)
 

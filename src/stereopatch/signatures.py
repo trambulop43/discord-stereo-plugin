@@ -65,11 +65,16 @@ class Signature:
     status: str = "unverified"
     expect_matches: int = 1
     notes: str = ""
+    # False = opt-in: applied only when its feature is selected explicitly or via --only,
+    # never by a plain `patch` with no feature filter.
+    default: bool = True
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, str) or not self.id.strip():
             raise SignatureError("signature needs a non-empty string 'id'")
         sid = self.id
+        if not isinstance(self.default, bool):
+            raise SignatureError(f"{sid}: default must be true or false")
         if self.feature not in FEATURES:
             raise SignatureError(f"{sid}: feature {self.feature!r} not in {list(FEATURES)}")
         if self.status not in STATUSES:
@@ -140,6 +145,7 @@ class Signature:
                 status=data.get("status", "unverified"),
                 expect_matches=data.get("expect_matches", 1),
                 notes=str(data.get("notes", "")),
+                default=data.get("default", True),
             )
         except SignatureError as exc:
             raise SignatureError(f"{where}{exc}") from None

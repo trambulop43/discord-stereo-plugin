@@ -2,6 +2,7 @@
   "id": "bitrate-libopus-ceiling",
   "description": "libopus opus_encoder_ctl(OPUS_SET_BITRATE): raise the per-channel ceiling 300000 -> 510000 bps (only matters for mono streams: 300 kbps cap becomes 510 kbps; stereo already allows 600 kbps).",
   "feature": "bitrate",
+  "default": false,
   "builds": [
     "1.0.9274"
   ],

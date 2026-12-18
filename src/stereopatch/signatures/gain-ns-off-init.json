@@ -2,6 +2,7 @@
   "id": "gain-ns-off-init",
   "description": "OPTIONAL. Audio engine initialisation (function 0xf1120): force noise_suppression.enabled to false.",
   "feature": "gain",
+  "default": false,
   "builds": [
     "1.0.9274"
   ],
