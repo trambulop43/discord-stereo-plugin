@@ -88,7 +88,8 @@ def test_card_corners_and_bar():
 
 
 @pytest.mark.parametrize("name", ["patch", "license", "log", "about", "copy", "check", "alert", "error", "info",
-                                  "close", "restore", "power", "play", "eye", "paste", "trash", "chevron"])
+                                  "close", "restore", "power", "play", "eye", "paste", "trash", "chevron",
+                                  "chevron_down", "chevron_up"])
 def test_every_icon_draws_something(name):
     im = render.icon(name, 24, "#FFFFFF")
     assert im.size == (24, 24)
@@ -99,3 +100,32 @@ def test_logo_and_app_icon():
     assert render.logo_mark(64).size == (64, 64)
     assert render.app_icon(32).size == (32, 32)
     assert render.channel_tile(40, theme.CYAN, theme.CYAN_SOFT).size == (40, 40)
+
+
+# ---- glass (display-free) ---------------------------------------------------------------------------
+def _hex(rgb):
+    return "#%02X%02X%02X" % tuple(rgb)
+
+
+@pytest.mark.parametrize("fg,min_ratio", [
+    (theme.TEXT, 4.5), (theme.TEXT_2, 4.5), (theme.TEXT_3, 4.5), (theme.ACCENT_TEXT, 4.5),
+    (theme.OK, 4.5), (theme.WARN, 4.5), (theme.ERROR, 4.5), (theme.CYAN, 4.5),
+])
+def test_text_is_aa_on_the_brightest_glass_possible(fg, min_ratio):
+    """Panes are capped per channel at GLASS_CEILING, so this is the worst background text can ever sit on."""
+    assert theme.contrast(fg, _hex(render.GLASS_CEILING)) >= min_ratio
+
+
+def test_glass_panes_never_exceed_the_ceiling():
+    sharp, soft = render.build_backdrop(420, 300)
+    assert sharp.size == soft.size == (420, 300) and sharp.mode == soft.mode == "RGB"
+    pane = render.glass_panel(sharp.crop((0, 0, 360, 200)), soft.crop((0, 0, 360, 200)), (10, 4, 10, 14), 16)
+    assert pane.size == (360, 200)
+    inner = pane.crop((40, 24, 320, 170))                         # inside border/gloss/shadow
+    assert all(inner.getextrema()[c][1] <= render.GLASS_CEILING[c] + 6 for c in range(3))
+
+
+def test_inset_and_sidebar_panes_keep_their_size():
+    sharp, soft = render.build_backdrop(300, 240)
+    assert render.inset_panel(soft.crop((0, 0, 200, 40)), 10).size == (200, 40)
+    assert render.sidebar_pane(soft.crop((0, 0, 120, 240))).size == (120, 240)

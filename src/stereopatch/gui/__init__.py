@@ -1,4 +1,4 @@
-"""StereoPatch GUI (customtkinter + canvas widgets).
+"""StereoPatch GUI (Tk canvas widgets rendered with Pillow; glass look).
 
 Importing this package is cheap: Tk is only touched when a window is created.
 Run it with ``python -m stereopatch.gui`` (add ``--demo`` for a no-changes demo).
