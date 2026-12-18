@@ -592,6 +592,27 @@ def _restore_all() -> tuple[int, list[str]]:
     return restored, errors
 
 
+def _purge_all() -> None:
+    """After a successful restore, delete our ~22 MB backup + manifest + state per install.
+    Best effort: a failure here never blocks the uninstall."""
+    try:
+        app = _lazy("stereopatch.app")
+        installs = list(app.list_installs())
+    except Exception as exc:
+        _log(f"backup cleanup skipped: {exc}")
+        return
+    purge = getattr(app, "run_purge", None)
+    if purge is None:
+        return
+    for inst in installs:
+        label = f"{getattr(inst, 'channel', '?')} {getattr(inst, 'app_version', '')}".strip()
+        try:
+            removed = purge(inst)
+            _log(f"removed {len(removed)} backup file(s): {label}")
+        except Exception as exc:
+            _log(f"backup cleanup skipped for {label}: {exc}")
+
+
 def uninstall(silent: bool, restore: bool = True, *, assume_yes: bool = False) -> int:
     """Reverse :func:`install`. Task first (so nothing re-patches), then restore, then the rest."""
     home = install_dir()
@@ -618,6 +639,7 @@ def uninstall(silent: bool, restore: bool = True, *, assume_yes: bool = False) -
             return EXIT_FAIL
         if not silent:
             _say(f"Restored {restored} Discord install(s).")
+        _purge_all()
 
     try:
         reg_removed = _reg_delete_uninstall()

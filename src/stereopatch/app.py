@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from . import discovery, engine, process, signatures
@@ -95,6 +96,12 @@ def run_patch(install: Install, features: Iterable[str] | None = None, *,
 
 # "turn it back on" is simply an explicit patch
 run_enable = run_patch
+
+
+def run_purge(install: Install) -> list[Path]:
+    """Remove the patcher's backup/manifest/state files for ``install`` (uninstall only).
+    Needs no license; refuses while the module is still patched."""
+    return engine.purge(install)
 
 
 def run_restore_report(install: Install, *, close_discord: bool = False,

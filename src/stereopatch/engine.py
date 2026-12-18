@@ -648,6 +648,28 @@ def restore(install: Install) -> bool:
     return restore_report(install).ok
 
 
+def purge(install: Install) -> list[Path]:
+    """Delete our backup, manifest, temp and state files for ``install`` (used by uninstall).
+
+    Refuses (``ValueError``) while the live module is still patched or partly patched: the
+    backup is then the only copy of the original. Returns the files that were removed."""
+    state = status(install)["state"]
+    if state in ("patched", "partial"):
+        raise ValueError(
+            f"the voice module is still {state}; restore the original before removing the backup")
+    removed: list[Path] = []
+    for path in (backup_path(install),
+                 install.voice_node.with_name(install.voice_node.name + TMP_SUFFIX),
+                 manifest_path(install), state_path(install)):
+        try:
+            if path.is_file():
+                path.unlink()
+                removed.append(path)
+        except OSError:
+            pass  # best effort: a locked leftover must not fail an uninstall
+    return removed
+
+
 # ---------------------------------------------------------------------------
 # status
 # ---------------------------------------------------------------------------
