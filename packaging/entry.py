@@ -5,7 +5,7 @@
                           arguments, and is what the logon task runs (``repatch --silent``)
 
 Do NOT add an ``__init__.py`` to this directory: it is named ``packaging`` and must not shadow the
-``packaging`` library that customtkinter and PyInstaller import.
+``packaging`` library that PyInstaller imports.
 """
 from __future__ import annotations
 

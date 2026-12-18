@@ -22,8 +22,8 @@ _nums = [int(x) for x in re.findall(r"\d+", VERSION)[:4]]
 VERSION_TUPLE = tuple(_nums + [0] * (4 - len(_nums)))
 
 # --- data files -------------------------------------------------------------------------------
-# customtkinter ships themes/fonts as data; signatures are loaded from <package>/signatures/*.json.
-datas = collect_data_files("customtkinter")
+# signatures are loaded from <package>/signatures/*.json (the GUI draws its own glass with Pillow; no theme data).
+datas = []
 sig_dir = PKG / "signatures"
 datas += [(str(p), "stereopatch/signatures") for p in sorted(sig_dir.glob("*.json"))]
 
@@ -46,7 +46,7 @@ hiddenimports = sorted(set(_walk_modules()) | {
     "stereopatch.engine", "stereopatch.process", "stereopatch.license", "stereopatch._pubkey",
     "stereopatch.gate", "stereopatch.cli_license", "stereopatch.selfinstall",
     "stereopatch.gui", "stereopatch.gui.cli_hook",
-    "customtkinter", "darkdetect", "winreg",
+    "PIL", "PIL.ImageTk", "PIL._tkinter_finder", "tkinter", "winreg",
     "cryptography.hazmat.primitives.asymmetric.ed25519",
 })
 

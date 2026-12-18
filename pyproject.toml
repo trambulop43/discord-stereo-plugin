@@ -7,10 +7,10 @@ name = "stereopatch"
 version = "0.1.0"
 description = "Discord voice module patcher (stereo, bitrate, filters) with license gating"
 requires-python = ">=3.10"
-dependencies = ["cryptography>=42", "customtkinter>=5"]
+dependencies = ["cryptography>=42", "pillow>=10"]
 
 [project.optional-dependencies]
-dev = ["pytest", "pyinstaller", "capstone", "pillow"]
+dev = ["pytest", "pyinstaller", "capstone"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

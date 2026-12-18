@@ -687,9 +687,9 @@ def _uninstall_value_names():
     return si._uninstall_values(Path(tempfile.gettempdir()) / "nonexistent-sp-home").keys()
 
 
-def test_spec_bundles_signatures_customtkinter_and_both_builds():
+def test_spec_bundles_signatures_pillow_and_both_builds():
     spec = (PACKAGING / "stereopatch.spec").read_text(encoding="utf-8")
-    for needle in ("collect_data_files(\"customtkinter\")", "signatures", "console=True", "console=False",
+    for needle in ("PIL.ImageTk", "signatures", "console=True", "console=False",
                    "stereopatch.cli_license", "stereopatch.gui.cli_hook", "stereopatch.gate", "stereopatch.app",
                    si.CLI_EXE.removesuffix(".exe"), si.GUI_EXE.removesuffix(".exe")):
         assert needle in spec, needle
