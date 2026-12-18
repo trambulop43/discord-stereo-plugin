@@ -11,15 +11,16 @@ Patches Discord's voice module (`discord_voice.node`) for **stereo**, an **unfil
 
 ## Download
 
-Get the newest build (early test builds are marked pre-release) from the **[Releases page](https://github.com/trambulop43/discord-stereo-plugin/releases)**:
+Download the zip from the **[Releases page](https://github.com/trambulop43/discord-stereo-plugin/releases)** (early test builds are marked pre-release). Unzip it anywhere. It contains:
 
 | File | What it is |
 |---|---|
-| `StereoPatch.exe` | Command-line tool. Everything works from this one file. |
 | `StereoPatchGUI.exe` | Desktop window (glass-style interface). Double-click to open; it does the same things as the CLI. |
-| `SHA256SUMS.txt` | Checksums. Check yours with `Get-FileHash .\StereoPatch.exe`. |
+| `StereoPatch.exe` | Command-line tool. Everything works from this one file. |
+| `SHA256SUMS.txt` | Checksums of the two exes. Check yours with `Get-FileHash .\StereoPatch.exe`. |
+| `TESTER_GUIDE.md` | Step-by-step guide for testing it with a second person. |
 
-No installer is needed. Put the exe anywhere. Double-click `StereoPatchGUI.exe` for the window, or run `StereoPatch.exe` from a terminal.
+No installer is needed. Put the folder anywhere. Double-click `StereoPatchGUI.exe` for the window, or run `StereoPatch.exe` from a terminal.
 
 ![Patch page](docs/screenshots/patch_active_on.jpg)
 
@@ -27,7 +28,7 @@ The window has an on/off switch for the patch, per-feature toggles, an *Advanced
 
 **Windows may warn you.** The exe is not code-signed, so SmartScreen can say "Windows protected your PC"
 (choose *More info, then Run anyway*). Antivirus tools sometimes flag programs that edit another app's files.
-Compare the SHA-256 with the one on the Releases page before you run it, or build it yourself
+Compare the SHA-256 of the zip with the one in the release notes before you run anything, or build it yourself
 ([below](#build-from-source)).
 
 ## Quick start
