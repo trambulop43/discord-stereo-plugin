@@ -1,0 +1,16 @@
+{
+  "id": "bitrate-opus-target-floor",
+  "description": "AudioEncoderOpusImpl::SetTargetBitrate clamp: raise the lower bound from 6000 to 384000 bps so the Opus encoder never runs below 384 kbps (the 64 kbps request from the client is lifted).",
+  "feature": "bitrate",
+  "builds": [
+    "1.0.9274"
+  ],
+  "module_sha256": [
+    "2051E34987BD16A1C937A0F100EB4E4FD81BC13721B94894C3B5714EFCDD95B7"
+  ],
+  "status": "unverified",
+  "pattern": "48 89 CE 48 8B 05 ?? ?? ?? ?? 48 31 E0 81 FA 71 17 00 00 B9 70 17 00 00 0F 4D CA 81 F9 30 C8 07 00 BF 30 C8 07 00 0F 4C F9 48 89 44 24 40 8B 46 44 80 7E 48 01 0F 85 ?? ?? ?? ??",
+  "patch": "?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? 01 DC 05 ?? ?? 00 DC 05 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ??",
+  "expect_matches": 1,
+  "notes": "CONFIDENCE: high that this is webrtc AudioEncoderOpusImpl::SetTargetBitrate (clamp [6000, 510000] then WebRtcOpus_SetBitRate; RVA 0x65b640; callers: allocator update path 0x65b840). Original: edi = min(max(edx, 6000), 510000). Patched: edi = min(max(edx, 384000), 510000). Because 510000 is already the native ceiling there is no lower cap to raise; Discord's 64 kbps limit comes from the per-connection bitrate constraint (max = JS encodingVoiceBitRate, default 64000 in func 0x156790), so the only native-only way to 'raise' it is to force the encoder floor. config_.bitrate_bps is updated to the clamped value, so the encode output buffer scales with it. To use another value N: replace the two imm32 with N+1 and N (little endian), keep N <= 510000. Mono streams are additionally limited to 300000 by libopus unless bitrate-libopus-ceiling is applied. UNVERIFIED on a live call: check WebRTC outbound audio bitrate."
+}
