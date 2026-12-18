@@ -1,0 +1,16 @@
+{
+  "id": "highpass-opus-voip-hp-cutoff",
+  "description": "opus_encode_native: skip the VOIP-only 60-100 Hz hp_cutoff() biquad; always take the 3 Hz dc_reject() branch (what OPUS_APPLICATION_AUDIO uses).",
+  "feature": "highpass",
+  "builds": [
+    "1.0.9274"
+  ],
+  "module_sha256": [
+    "2051E34987BD16A1C937A0F100EB4E4FD81BC13721B94894C3B5714EFCDD95B7"
+  ],
+  "status": "unverified",
+  "pattern": "81 7F 70 00 08 00 00 44 8B 87 94 00 00 00 48 63 D1 49 8D 4C 95 00 4C 8B 75 ?? 0F 85 ?? ?? ?? ?? 98 69 C0 A7 09 00 00 49 63 D0 4C 69 C2 D3 4D 62 10",
+  "patch": "?? ?? ?? FF 07 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ??",
+  "expect_matches": 1,
+  "notes": "Site: opus_encode_native (RVA 0xa76110-0xa78d05, references opus_encoder.c); edit RVA 0xa76522-0xa76523 (file 0xa75922-0xa75923): the immediate of 'cmp dword [rdi+0x70],0x800' (st->application == OPUS_APPLICATION_VOIP) becomes 0x7ff, so the following jne (to 0xa766e0) is always taken. Evidence: just before it the code computes the variable cutoff (mode==MODE_CELT_ONLY(0x3ea) -> silk_lin2log(60) via 'mov ecx,0x3c', smoothing coefficient 0x3d7 = 0.015 in Q16); the VOIP branch is the inlined hp_cutoff() (imul 0x9a7 = SILK_FIX_CONST(1.5*3.14159/1000,19), biquad over [rdi+0x3788]); the other branch (0xa766e0) is dc_reject with coef = 18.9/Fs (= 6.3*3 Hz, Opus 1.4+). So VOIP applies a 60-100 Hz 2nd-order high-pass, anything else only a 3 Hz DC filter. After the patch every application takes the 3 Hz path. Only matters if the encoder runs with OPUS_APPLICATION_VOIP (mono encoder, see SdpToConfig: kVoip when num_channels==1); with the stereo patch the application is already AUDIO. SILK/hybrid mode still has its own in-codec variable HP (not patched). Confidence: HIGH on structure; MEDIUM on practical impact. Untested at runtime."
+}

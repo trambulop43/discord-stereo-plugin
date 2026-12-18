@@ -66,7 +66,7 @@ SPECS = [
                        "APM capture high-pass filter submodule is never created (covers "
                        "high_pass_filter.enabled, echo_canceller.enforce_high_pass_filtering and "
                        "the 'noise suppressor requires HPF' rule).",
-        "region": Region(0x463BC0, 0x463C0B - 0x463BC0, frame=True, struct=True),
+        "region": Region(0x463BC0, 0x463C05 - 0x463BC0, frame=True, struct=True),
         "edits": {0x463BC0: "C3"},
         "notes": "@HP_APM@",
     },
