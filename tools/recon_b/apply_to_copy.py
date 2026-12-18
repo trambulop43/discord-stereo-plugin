@@ -22,7 +22,7 @@ from recon_b.sigspec import apply_patch_bytes, find_matches, patched_pattern
 ROOT = HERE.parents[1]
 
 
-def listing(pe: PE, data: bytes, off: int, n: int, changed: set[int]) -> list[str]:
+def listing(pe: PE, data: bytes, off: int, n: int, changed: set[int], win: int | None = None) -> list[str]:
     rva = pe.off2rva(off)
     import capstone
     md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
@@ -31,8 +31,12 @@ def listing(pe: PE, data: bytes, off: int, n: int, changed: set[int]) -> list[st
     for ins in md.disasm(data[off:off + n], pe.image_base + rva):
         r = ins.address - pe.image_base
         o = pe.rva2off(r)
+        if win is not None and ins.mnemonic == ".byte" and o >= off + win:
+            break   # truncated trailing instruction of the display-only context
         hit = any(o + i in changed for i in range(ins.size))
         out.append(f"  {'*' if hit else ' '} {r:08x} [{o:08x}] {ins.bytes.hex(' '):<28} {ins.mnemonic} {ins.op_str}")
+        if win is not None and o + ins.size >= off + win and ins.mnemonic in ("ret", "int3"):
+            break   # display-only context stops at the end of the function
     return out
 
 
@@ -82,8 +86,8 @@ def main() -> int:
         hdr = (f"\n=== {j['id']}  (feature {j['feature']}, status {j['status']})\n"
                f"    match at file offset {o:#x} (RVA {pe.off2rva(o):#x}), {n} bytes, {len(changed)} bytes changed")
         ctx = 0x30   # display-only: show the instructions that follow the matched window too
-        before = listing(pe, orig, o, n + ctx, changed)
-        after = listing(pe, bytes(buf), o, n + ctx, changed)
+        before = listing(pe, orig, o, n + ctx, changed, n)
+        after = listing(pe, bytes(buf), o, n + ctx, changed, n)
         report += [hdr, "  -- BEFORE", *before, "  -- AFTER (changed instructions marked *)", *after]
 
     patched = bytes(buf)

@@ -207,3 +207,28 @@ def test_apply_all_to_copy_in_memory(node_bytes):
     # sanity: every signature still matches once in the fully patched image via its patched pattern
     for s in SIGS:
         assert len(_find(bytes(buf), _patched_pattern(s["pattern"], s["patch"]))) == 1
+
+
+@needs_node
+def test_no_collision_with_other_signatures(node_bytes):
+    """Round-2 helper: once the other recon branch is merged, no edit of ours may fall inside another
+    signature's fixed pattern bytes (that would stop the other one matching after patching), or vice versa."""
+    allsigs = []
+    for p in sorted(SIGDIR.glob("*.json")):
+        j = json.loads(p.read_text(encoding="utf-8"))
+        if node_bytes and hashlib.sha256(node_bytes).hexdigest().upper() not in j.get("module_sha256", []):
+            continue
+        hits = _find(node_bytes, j["pattern"])
+        if len(hits) != 1:
+            continue   # not applicable to this build / ambiguous (reported by the owning branch's tests)
+        off = hits[0]
+        toks, pch = j["pattern"].split(), j["patch"].split()
+        fixed = {off + i for i, t in enumerate(toks) if t != "??"}
+        edits = {off + i for i, t in enumerate(pch) if t != "??"}
+        allsigs.append((j["id"], fixed, edits))
+    for a, fa, ea in allsigs:
+        for b, fb, eb in allsigs:
+            if a == b:
+                continue
+            assert not (ea & eb), f"{a} and {b} edit the same bytes"
+            assert not (ea & fb), f"edit of {a} lies inside fixed pattern bytes of {b}"
