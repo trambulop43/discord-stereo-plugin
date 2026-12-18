@@ -11,7 +11,7 @@ Patches Discord's voice module (`discord_voice.node`) for **stereo**, an **unfil
 
 ## Download
 
-Get the latest build from the **[Releases page](https://github.com/trambulop43/discord-stereo-plugin/releases/latest)**:
+Get the newest build (early test builds are marked pre-release) from the **[Releases page](https://github.com/trambulop43/discord-stereo-plugin/releases)**:
 
 | File | What it is |
 |---|---|
