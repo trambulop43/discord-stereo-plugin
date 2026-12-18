@@ -655,3 +655,41 @@ def test_main_without_command_prints_help(capsys):
 def test_sandbox_blocks_real_subprocesses():
     with pytest.raises(AssertionError):
         subprocess.run(["schtasks", "/Query"])
+
+
+# --------------------------------------------------------------------------- packaging files / docs stay in sync
+
+PACKAGING = Path(__file__).resolve().parents[1] / "packaging"
+
+
+def test_packaging_dir_must_not_shadow_the_packaging_library():
+    assert not (PACKAGING / "__init__.py").exists()
+
+
+def test_deploy_example_shows_the_mass_install_command():
+    text = (PACKAGING / "deploy-example.ps1").read_text(encoding="utf-8")
+    assert "StereoPatch.exe install --silent --key <TOKEN>" in text
+    assert "uninstall" in text
+
+
+def test_readme_documents_every_change_and_how_to_turn_off():
+    text = (PACKAGING / "README.md").read_text(encoding="utf-8")
+    for needle in (si.TASK_NAME, si.UNINSTALL_KEY, "%LocalAppData%\\StereoPatch", "license.key", "install.json",
+                   "restore", "--pause-repatch", "--no-task", "skipped: user disabled", "no license"):
+        assert needle in text, needle
+    for value in _uninstall_value_names():
+        assert value in text, value
+
+
+def _uninstall_value_names():
+    import tempfile
+
+    return si._uninstall_values(Path(tempfile.gettempdir()) / "nonexistent-sp-home").keys()
+
+
+def test_spec_bundles_signatures_customtkinter_and_both_builds():
+    spec = (PACKAGING / "stereopatch.spec").read_text(encoding="utf-8")
+    for needle in ("collect_data_files(\"customtkinter\")", "signatures", "console=True", "console=False",
+                   "stereopatch.cli_license", "stereopatch.gui.cli_hook", "stereopatch.gate", "stereopatch.app",
+                   si.CLI_EXE.removesuffix(".exe"), si.GUI_EXE.removesuffix(".exe")):
+        assert needle in spec, needle
