@@ -1,0 +1,25 @@
+# --- DEVELOPER-ONLY: never commit. Key generator + signing key live here. ---
+dev-private/
+*.key
+*.pem
+*.priv
+signing_key*
+.env
+.env.*
+
+# --- local tooling / build output ---
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+dist/
+*.egg-info/
+
+# --- never commit Discord binaries or backups ---
+*.node
+*.orig
+*.bak
+*.stereopatch.bak
+recon_work/
+.claude/

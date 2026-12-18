@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stereopatch"
+version = "0.1.0"
+description = "Discord voice module patcher (stereo, bitrate, filters) with license gating"
+requires-python = ">=3.10"
+dependencies = ["cryptography>=42", "customtkinter>=5"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pyinstaller", "capstone", "pillow"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+stereopatch = ["signatures/*.json"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
