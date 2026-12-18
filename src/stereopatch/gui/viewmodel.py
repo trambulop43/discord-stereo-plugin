@@ -12,7 +12,6 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import PurePath
 from typing import Any, Callable, Deque, Dict, Iterable, List, Optional, Tuple
 
 # --------------------------------------------------------------------------
@@ -43,7 +42,29 @@ class InstallStatus:
     backup_present: bool = False
     user_disabled: bool = False
     update_needed: bool = False
+    state: str = ""                 # core state: missing|patched|partial|original|update_needed|unknown ("" = n/a)
     raw: Dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
+
+    @property
+    def partial(self) -> bool:
+        return self.state == "partial"
+
+    @property
+    def broken(self) -> bool:
+        """Partial *and* some signature no longer matches (as opposed to a deliberate subset)."""
+        sigs = self.raw.get("signatures") if isinstance(self.raw, dict) else None
+        if not isinstance(sigs, dict):
+            return self.partial
+        return self.partial and any(v in ("no_match", "ambiguous") for v in sigs.values())
+
+    @property
+    def custom_set(self) -> bool:
+        """Partial because only some features were applied on purpose (e.g. advanced-only)."""
+        return self.partial and not self.broken
+
+    @property
+    def missing(self) -> bool:
+        return self.state == "missing"
 
 
 @dataclass(frozen=True)
@@ -63,6 +84,8 @@ class FeatureInfo:
     description: str
     tooltip: str
     signature: str = "missing"      # verified | unverified | missing
+    group: str = "basic"            # basic | advanced (opt-in, off by default)
+    default_on: bool = True
 
 
 @dataclass
@@ -81,6 +104,8 @@ class ReportInfo:
     sha_before: str = ""
     sha_after: str = ""
     backup: str = ""
+    outcome: str = ""               # core PatchReport.outcome (applied|already|partial|...) when known
+    kind: str = ""                  # '' | license | running | signature | io | other: what went wrong
 
 
 @dataclass(frozen=True)
@@ -118,29 +143,92 @@ class BackendError(Exception):
 # Features
 # --------------------------------------------------------------------------
 
-FEATURES: Tuple[Tuple[str, str, str, str], ...] = (
-    ("stereo", "Stereo",
-     "Send true two-channel audio instead of a mono downmix.",
-     "Makes Discord's voice encoder keep both channels. Needed for left/right separation."),
-    ("highpass", "Remove high-pass filter",
-     "Keep bass and low voice frequencies below 100 Hz.",
-     "Disables the filter that cuts everything below roughly 100 Hz from your microphone."),
-    ("bitrate", "Raise bitrate cap",
-     "Let the encoder go past Discord's default bitrate ceiling.",
-     "Lifts the encoder's maximum bitrate so music and instruments keep their detail."),
-    ("gain", "Disable gain control",
-     "Stop automatic level adjustment so loudness stays natural.",
-     "Turns off automatic gain control so quiet passages are not pumped up and loud ones squashed."),
+@dataclass(frozen=True)
+class FeatureDef:
+    key: str            # GUI toggle key
+    label: str
+    description: str
+    tooltip: str
+    feature: str        # signature ``feature`` this toggle maps onto
+    opt_in: bool        # True: signatures with ``default: false`` (never applied unless asked for)
+    group: str = "basic"
+
+    @property
+    def default_on(self) -> bool:
+        return self.group == "basic"
+
+    def matches(self, sig: Any) -> bool:
+        """Does signature object *sig* (``.feature``, ``.default``) belong to this toggle?"""
+        if getattr(sig, "feature", None) != self.feature:
+            return False
+        return bool(getattr(sig, "default", True)) != self.opt_in
+
+
+FEATURE_DEFS: Tuple[FeatureDef, ...] = (
+    FeatureDef("stereo", "Stereo",
+               "Send true two-channel audio instead of a mono downmix.",
+               "Makes Discord's voice encoder keep both channels. Needed for left/right separation.",
+               "stereo", False),
+    FeatureDef("highpass", "Remove high-pass filter",
+               "Keep bass and low voice frequencies below 100 Hz.",
+               "Disables the filter that cuts everything below roughly 100 Hz from your microphone.",
+               "highpass", False),
+    FeatureDef("gain", "Disable gain control",
+               "Stop automatic level adjustment so loudness stays natural.",
+               "Turns off automatic gain control so quiet passages are not pumped up and loud ones squashed.",
+               "gain", False),
+    FeatureDef("bitrate", "Force 384 kbps bitrate",
+               "Keeps the voice encoder at 384 kbps or more. Uses a lot of upload bandwidth.",
+               "Raises the encoder's lower bound to 384 kbps, so everything you send is encoded at 384 kbps "
+               "at least (Discord's normal limit is 64 kbps). Great for music; costs roughly six times the "
+               "upload bandwidth and may stutter on a slow connection.",
+               "bitrate", True, "advanced"),
+    FeatureDef("noise", "Disable noise suppression",
+               "Turn off Discord's built-in noise suppression so the signal stays raw.",
+               "Switches off the noise suppressor inside Discord's audio processing. Background noise will no "
+               "longer be filtered, so use a clean microphone.",
+               "gain", True, "advanced"),
 )
-FEATURE_KEYS = tuple(f[0] for f in FEATURES)
+FEATURES: Tuple[Tuple[str, str, str, str], ...] = tuple((d.key, d.label, d.description, d.tooltip)
+                                                        for d in FEATURE_DEFS)
+FEATURE_KEYS = tuple(d.key for d in FEATURE_DEFS)
+BASIC_KEYS = tuple(d.key for d in FEATURE_DEFS if d.group == "basic")
+ADVANCED_KEYS = tuple(d.key for d in FEATURE_DEFS if d.group == "advanced")
+_DEFS = {d.key: d for d in FEATURE_DEFS}
+ADVANCED_NOTE = ("Optional and off by default. These change the audio everyone in the call hears from you. "
+                 "Forcing 384 kbps sets a 384 kbps upload floor, which uses a lot more bandwidth.")
 
 
 def build_features(signature_status: Dict[str, str]) -> List[FeatureInfo]:
     """FeatureInfo list in display order; unknown features default to 'missing'."""
     return [
-        FeatureInfo(key, label, desc, tip, signature_status.get(key, "missing"))
-        for key, label, desc, tip in FEATURES
+        FeatureInfo(d.key, d.label, d.description, d.tooltip, signature_status.get(d.key, "missing"),
+                    d.group, d.default_on)
+        for d in FEATURE_DEFS
     ]
+
+
+def _build_ok(sig: Any, app_version: Optional[str]) -> bool:
+    builds = tuple(getattr(sig, "builds", ()) or ())
+    return not builds or not app_version or app_version in builds
+
+
+def signature_ids(key: str, signatures: Iterable[Any], app_version: Optional[str] = None) -> List[str]:
+    """Signature ids behind toggle *key* for this Discord build (what ``only=`` receives)."""
+    d = _DEFS[key]
+    return [str(sig.id) for sig in signatures if d.matches(sig) and _build_ok(sig, app_version)]
+
+
+def signature_status_by_key(signatures: Iterable[Any], app_version: Optional[str] = None) -> Dict[str, str]:
+    """Per toggle key: 'verified' | 'unverified' (any unverified signature wins) | absent = missing."""
+    sigs = list(signatures)
+    out: Dict[str, str] = {}
+    for d in FEATURE_DEFS:
+        mine = [s for s in sigs if d.matches(s) and _build_ok(s, app_version)]
+        if mine:
+            allv = all(str(getattr(s, "status", "unverified")).lower() == "verified" for s in mine)
+            out[d.key] = "verified" if allv else "unverified"
+    return out
 
 
 def signature_status_by_feature(signatures: Iterable[Any]) -> Dict[str, str]:
@@ -289,23 +377,34 @@ def _first(raw: Dict[str, Any], *keys: str, default: Any = False) -> Any:
 def normalize_status(raw: Optional[Dict[str, Any]]) -> InstallStatus:
     """Tolerantly read ``app.get_status`` output (key names vary a little)."""
     raw = dict(raw or {})
+    state = str(raw.get("state") or "")
     return InstallStatus(
-        patched=bool(_first(raw, "patched", "is_patched")),
+        patched=bool(_first(raw, "patched", "is_patched")) or state == "patched",
         backup_present=bool(_first(raw, "backup_present", "backup", "has_backup", "backup_exists")),
         user_disabled=bool(_first(raw, "user_disabled", "disabled")),
-        update_needed=bool(_first(raw, "update_needed", "needs_update", "stale")),
+        update_needed=bool(_first(raw, "update_needed", "needs_update", "stale")) or state == "update_needed",
+        state=state,
         raw=raw,
     )
 
 
 def install_state(status: InstallStatus, licensed: bool) -> InstallState:
     """What the card pill says and where the master switch sits."""
-    if status.patched and not status.user_disabled:
-        return InstallState("active", Pill("Active", "ok"), True)
+    if status.patched or status.custom_set:
+        label = "Active" if status.patched else "Active \u00b7 custom set"
+        if status.user_disabled:    # the user asked for OFF but the restore could not finish (file in use...)
+            return InstallState("active", Pill("Still patched \u00b7 off pending", "warn"), True)
+        return InstallState("active", Pill(label, "ok"), True)
     if status.user_disabled:
+        if status.partial:
+            return InstallState("partial", Pill("Partly patched \u00b7 off pending", "warn"), True)
         return InstallState("off", Pill("Off \u00b7 original restored", "muted"), False)
+    if status.partial:
+        return InstallState("partial", Pill("Partly patched", "warn"), True)
     if status.update_needed:
         return InstallState("update", Pill("Update needed", "warn"), False)
+    if status.missing:
+        return InstallState("missing", Pill("Voice module missing", "error"), False)
     if not licensed:
         return InstallState("locked", Pill("Locked", "accent"), False)
     return InstallState("unpatched", Pill("Not patched", "neutral"), False)
@@ -313,9 +412,11 @@ def install_state(status: InstallStatus, licensed: bool) -> InstallState:
 
 def patch_controls(state: InstallState, licensed: bool, busy: bool, has_install: bool) -> Controls:
     """Which controls are live. Restore / turning OFF never need a licence."""
-    can_patch = has_install and licensed and not busy
+    can_patch = has_install and licensed and not busy and state.code != "missing"
     if state.code == "active":
         label = "Re-apply patch"
+    elif state.code == "partial":
+        label = "Complete patch"
     elif state.code == "update":
         label = "Patch new version"
     else:
@@ -356,6 +457,39 @@ def steps_for(action: str, dry_run: bool = False) -> List[str]:
 
 _BAD = {"no_match", "ambiguous"}
 
+# PatchReport.outcome -> (error kind, friendly sentence). {n} placeholders are filled in below.
+_OUTCOME_KIND = {
+    "partial": "signature", "signature_problem": "signature", "no_signatures": "other",
+    "locked": "running", "discord_running": "running", "error": "other",
+}
+
+
+def outcome_message(outcome: str, error: str = "", applied: int = 0, already: int = 0, bad: int = 0,
+                    dry_run: bool = False) -> str:
+    """One friendly sentence for a core outcome (never a traceback or an internal word)."""
+    err = (error or "").strip()
+    if outcome == "applied":
+        if dry_run:
+            return f"Dry run: {applied} change(s) would be applied, {already} already in place"
+        return f"{applied} change(s) applied, {already} already in place"
+    if outcome == "already":
+        return "Already patched: nothing to change" if not dry_run else "Dry run: already patched, nothing to change"
+    if outcome == "partial":
+        return (f"Only part of the patch fit this Discord build: {applied} change(s) applied, {bad} did not match. "
+                "Turn the patch off to go back to the original.")
+    if outcome == "signature_problem":
+        return ("This Discord build is not supported yet: the patch pattern did not match exactly once, "
+                "so nothing was written.")
+    if outcome == "no_signatures":
+        return "Nothing was selected to patch. Turn on at least one feature."
+    if outcome == "locked":
+        return "Discord's voice module is in use. Close Discord completely (also from the tray icon) and try again."
+    if outcome == "discord_running":
+        return "Discord is still running and was not closed. Close it, including the tray icon, and try again."
+    if outcome == "error":
+        return err or "Something went wrong while patching. Nothing unsafe was written."
+    return err or "Nothing to do"
+
 
 def summarize_report(report: Any, dry_run: bool = False) -> ReportInfo:
     """Adapt ``engine.PatchReport`` (duck-typed) to :class:`ReportInfo`."""
@@ -369,25 +503,58 @@ def summarize_report(report: Any, dry_run: bool = False) -> ReportInfo:
     bad = sum(counts.get(s, 0) for s in _BAD)
     applied = counts.get("applied", 0)
     already = counts.get("already", 0)
-    ok = bad == 0 and bool(lines)
-    if not lines:
-        summary = "Nothing to do"
-    elif bad:
-        summary = f"{bad} signature(s) did not match; nothing unsafe was written"
-    elif dry_run:
-        summary = f"Dry run: {applied} change(s) would be applied, {already} already in place"
-    else:
-        summary = f"{applied} change(s) applied, {already} already in place"
+    is_dry = dry_run or bool(getattr(report, "dry_run", False))
+    outcome = str(getattr(report, "outcome", "") or "")
+    kind = ""
+    if outcome:
+        ok = outcome in ("applied", "already")
+        summary = outcome_message(outcome, str(getattr(report, "error", "") or ""), applied, already, bad, is_dry)
+        if not ok:
+            kind = _OUTCOME_KIND.get(outcome, "other")
+    else:                                   # reports from older/other cores: judge by the signature lines
+        ok = bad == 0 and bool(lines)
+        if not lines:
+            summary = "Nothing to do"
+        elif bad:
+            summary = f"{bad} signature(s) did not match; nothing unsafe was written"
+            kind = "signature"
+        elif is_dry:
+            summary = f"Dry run: {applied} change(s) would be applied, {already} already in place"
+        else:
+            summary = f"{applied} change(s) applied, {already} already in place"
     backup = getattr(report, "backup", None)
     return ReportInfo(
         ok=ok,
-        dry_run=dry_run or bool(getattr(report, "dry_run", False)),
+        dry_run=is_dry,
         summary=summary,
         results=lines,
         sha_before=str(getattr(report, "sha_before", "") or ""),
         sha_after=str(getattr(report, "sha_after", "") or ""),
         backup=str(backup) if backup else "",
+        outcome=outcome,
+        kind=kind,
     )
+
+
+def restore_message(outcome: str, detail: str = "") -> Tuple[str, str]:
+    """(friendly message, error kind) for a ``RestoreReport.outcome`` that was not ok."""
+    d = (detail or "").strip()
+    table = {
+        "no_backup": ("There is no backup of the original voice module for this install, so there is nothing "
+                      "to restore. Discord can repair it with Settings > Repair, or by reinstalling.", "other"),
+        "bad_backup": ("The backup does not match the original module any more, so it was not used. "
+                       "Reinstall Discord to get a clean voice module.", "other"),
+        "stale_backup": ("The backup belongs to an older Discord version (Discord updated since). "
+                         "The new module is not patched; there is nothing to restore.", "other"),
+        "locked": ("Discord's voice module is in use. Close Discord completely (also from the tray icon) "
+                   "and try again.", "running"),
+        "discord_running": ("Discord is still running and was not closed. Close it, including the tray icon, "
+                            "and try again.", "running"),
+        "missing": ("The voice module was not found. Open Discord once so it downloads its voice module.",
+                    "io"),
+    }
+    msg, kind = table.get(outcome, (d or "Could not restore the original module.", "other"))
+    return msg, kind
 
 
 # --------------------------------------------------------------------------

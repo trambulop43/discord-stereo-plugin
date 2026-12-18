@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import replace
 from typing import Dict, List, Optional, Sequence
 
 from .backend import Backend
@@ -42,7 +41,8 @@ SCENARIOS = {
 
 _FAR_FUTURE = 1_893_456_000  # 2030-01-01
 
-_SIG_STATUS = {"stereo": "unverified", "highpass": "unverified", "bitrate": "verified", "gain": "unverified"}
+# like the real signatures: everything is unverified until a human confirmed it by ear
+_SIG_STATUS = {k: "unverified" for k in FEATURE_KEYS}
 
 
 def _installs() -> List[InstallInfo]:

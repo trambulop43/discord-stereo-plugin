@@ -1,14 +1,19 @@
 """Backend adapter between the GUI and the real stereopatch modules.
 
 The GUI talks ONLY to ``stereopatch.app``, ``stereopatch.license`` and
-``stereopatch.discovery`` (plus an optional read-only peek at
-``stereopatch.signatures`` to show "unverified" tags). All imports are lazy and
-guarded, so the window still starts when those modules do not exist yet; in
-that case :func:`get_backend` hands out the demo backend instead.
+``stereopatch.discovery`` (plus a read-only peek at ``stereopatch.signatures`` to
+resolve which signature ids each toggle stands for and to show "unverified" tags).
+All imports are lazy and guarded, so the window still starts when those modules
+are missing; in that case :func:`get_backend` hands out the demo backend instead.
+
+Toggles -> signatures: the basic toggles (stereo, highpass, gain) select the
+*default* signatures of their feature; the advanced, opt-in toggles (bitrate
+floor, noise suppression) select the ``default: false`` signatures. The GUI always
+passes exact signature ids (``only=``), because ``features=`` would also pull in
+every opt-in signature of that feature (e.g. noise suppression with "gain").
 
 Calls into ``app`` are made through :func:`call_filtered`, which only passes
-keyword arguments the target function actually accepts. That keeps the GUI
-working while the exact signatures in docs/CONTRACTS.md settle.
+keyword arguments the target function actually accepts.
 """
 from __future__ import annotations
 
@@ -26,6 +31,9 @@ from .viewmodel import (
     license_from_result,
     normalize_status,
     signature_status_by_feature,
+    restore_message,
+    signature_ids,
+    signature_status_by_key,
     summarize_report,
     FEATURE_KEYS,
 )
@@ -116,12 +124,18 @@ def call_filtered(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
 
 
 def map_error(exc: BaseException) -> BackendError:
-    """Translate whatever the core raised into a BackendError kind."""
+    """Translate whatever the core raised into a BackendError kind with a friendly message."""
     if isinstance(exc, BackendError):
         return exc
     name = type(exc).__name__.lower()
     msg = str(exc) or type(exc).__name__
     low = msg.lower()
+    if "gateunavailable" in name:         # app.GateUnavailableError: licensing component missing (fail closed)
+        return BackendError("The licensing component is missing from this installation, so patching is "
+                            "refused for safety. Reinstall StereoPatch. Turning the patch off still works.",
+                            "other")
+    if "licenseerror" in name or "licenceerror" in name:   # gate.LicenseError(reason)
+        return BackendError(str(getattr(exc, "reason", "") or msg), "license")
     if "license" in name or "licence" in name:
         return BackendError(msg, "license")
     if "signature" in name or "ambiguous" in name or "nomatch" in name:
@@ -163,17 +177,32 @@ class RealBackend(Backend):
         except Exception as exc:
             raise map_error(exc) from exc
 
+    @staticmethod
+    def _load_signatures() -> List[Any]:
+        return list(_import("signatures").load_signatures())
+
     def feature_signatures(self, install: Optional[InstallInfo] = None) -> Dict[str, str]:
         try:
-            sigs = list(_import("signatures").load_signatures())
+            sigs = self._load_signatures()
         except Exception:
             # Cannot tell: show everything as unverified rather than claiming trust.
             return {k: "unverified" for k in FEATURE_KEYS}
-        if install is not None and install.app_version:
-            sigs = [s for s in sigs
-                    if not getattr(s, "builds", None) or install.app_version in s.builds]
-        found = signature_status_by_feature(sigs)
+        found = signature_status_by_key(sigs, install.app_version if install else None)
         return {k: found.get(k, "missing") for k in FEATURE_KEYS}
+
+    def signature_ids(self, install: InstallInfo, features: Sequence[str]) -> List[str]:
+        """Exact signature ids for the selected toggle keys on this Discord build."""
+        try:
+            sigs = self._load_signatures()
+        except Exception as exc:
+            raise BackendError(f"The patch signatures could not be loaded: {exc}", "signature") from exc
+        ids: List[str] = []
+        for key in features:
+            if key in FEATURE_KEYS:
+                for sid in signature_ids(key, sigs, install.app_version):
+                    if sid not in ids:
+                        ids.append(sid)
+        return ids
 
     # -- licence -----------------------------------------------------------
     def get_license(self) -> LicenseInfo:
@@ -218,71 +247,84 @@ class RealBackend(Backend):
 
     def run_patch(self, install, features, *, dry_run=False, progress=None, log=None) -> ReportInfo:
         app = _import("app")
-        feats = set(features)
+        only = self.signature_ids(install, features)
+        if not only:
+            return ReportInfo(ok=False, dry_run=dry_run, kind="signature", outcome="no_signatures",
+                              summary="There are no patch signatures for this Discord build and these "
+                                      "options, so nothing can be applied.")
         try:
             if dry_run:
                 if progress:
                     progress("scan")
-                report = call_filtered(app.run_patch, install.handle, feats,
-                                       close_discord=False, dry_run=True)
+                report = call_filtered(app.run_patch, install.handle, None, close_discord=False,
+                                       dry_run=True, only=only)
             else:
                 confirm = self._confirm_cb(progress, log)
                 if progress:
                     progress("backup")   # engine.apply always backs up before the first write
                     progress("patch")
-                report = call_filtered(app.run_patch, install.handle, feats,
-                                       close_discord=True, dry_run=False, confirm=confirm)
+                report = call_filtered(app.run_patch, install.handle, None, close_discord=True,
+                                       dry_run=False, confirm=confirm, only=only)
         except Exception as exc:
             raise map_error(exc) from exc
         return self._verify(install, report, dry_run, progress)
 
     def run_enable(self, install, features, *, progress=None, log=None) -> ReportInfo:
-        app = _import("app")
-        enable = getattr(app, "run_enable", None)
-        if enable is None:                       # older core: enabling == patching
-            return self.run_patch(install, features, progress=progress, log=log)
-        feats = set(features)
-        confirm = self._confirm_cb(progress, log)
-        try:
-            if progress:
-                progress("backup")
-                progress("patch")
-            report = call_filtered(enable, install.handle, feats, close_discord=True, confirm=confirm)
-        except Exception as exc:
-            raise map_error(exc) from exc
-        if report is None or isinstance(report, bool):
-            return ReportInfo(ok=report is not False, dry_run=False,
-                              summary="Patch enabled" if report is not False else "Could not enable the patch")
-        return self._verify(install, report, False, progress)
+        """Turn the patch back ON. The core defines ``run_enable = run_patch``, so this is a patch."""
+        return self.run_patch(install, features, dry_run=False, progress=progress, log=log)
 
     def run_disable(self, install, *, progress=None, log=None) -> bool:
+        """Turn the patch OFF (restore + remember the choice). Never needs a licence."""
         app = _import("app")
         confirm = self._confirm_cb(progress, log)
         try:
-            result = call_filtered(app.run_disable, install.handle, close_discord=True, confirm=confirm)
             if progress:
                 progress("restore")
+            ok = call_filtered(app.run_disable, install.handle, close_discord=True, confirm=confirm)
         except AttributeError as exc:            # core without run_disable: plain restore
             if "run_disable" not in str(exc):
                 raise map_error(exc) from exc
             return self.run_restore(install, progress=progress, log=log)
         except Exception as exc:
             raise map_error(exc) from exc
+        if ok is False:
+            # run_disable only returns a bool; ask for the reason (this repeats the same restore)
+            self._raise_restore_failure(app, install, confirm)
         if progress:
             progress("verify")
-        return result is not False
+        return True
 
     def run_restore(self, install, *, progress=None, log=None) -> bool:
+        """Put the original module back. Never needs a licence."""
         app = _import("app")
+        confirm = self._confirm_cb(progress, log)
         try:
             if progress:
                 progress("restore")
-            result = call_filtered(app.run_restore, install.handle)
-            if progress:
-                progress("verify")
+            report = call_filtered(app.run_restore_report, install.handle, close_discord=True, confirm=confirm)
+        except AttributeError as exc:
+            if "run_restore_report" not in str(exc):
+                raise map_error(exc) from exc
+            result = call_filtered(app.run_restore, install.handle, close_discord=True, confirm=confirm)
+            return bool(result) if result is not None else True
         except Exception as exc:
             raise map_error(exc) from exc
-        return bool(result) if result is not None else True
+        if not getattr(report, "ok", True):
+            msg, kind = restore_message(str(getattr(report, "outcome", "")), str(getattr(report, "detail", "")))
+            raise BackendError(msg, kind)
+        if progress:
+            progress("verify")
+        return True
+
+    def _raise_restore_failure(self, app, install, confirm) -> None:
+        try:
+            report = call_filtered(app.run_restore_report, install.handle, close_discord=True, confirm=confirm)
+        except Exception as exc:
+            raise map_error(exc) from exc
+        if getattr(report, "ok", False):
+            return
+        msg, kind = restore_message(str(getattr(report, "outcome", "")), str(getattr(report, "detail", "")))
+        raise BackendError(msg, kind)
 
     def _verify(self, install, report, dry_run, progress) -> ReportInfo:
         info = summarize_report(report, dry_run=dry_run)
@@ -293,7 +335,12 @@ class RealBackend(Backend):
                 raw = self.get_status(install).raw
             except BackendError:
                 raw = {}
-            if "patched" in raw and not raw["patched"]:
+            state = raw.get("state")
+            if state is not None:        # real core: partial is fine (deliberate subset / advanced-only)
+                unpatched = state in ("original", "missing", "update_needed")
+            else:
+                unpatched = "patched" in raw and not raw["patched"]
+            if unpatched:
                 info.ok = False
                 info.summary = "Patch ran but the module does not read as patched"
         return info

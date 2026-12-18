@@ -154,9 +154,77 @@ def test_signature_status_by_feature_any_unverified_wins():
 
 def test_build_features_defaults_and_order():
     feats = vm.build_features({"stereo": "unverified", "gain": "verified"})
-    assert [f.key for f in feats] == ["stereo", "highpass", "bitrate", "gain"]
-    assert [f.signature for f in feats] == ["unverified", "missing", "missing", "verified"]
+    assert [f.key for f in feats] == ["stereo", "highpass", "gain", "bitrate", "noise"]
+    assert [f.signature for f in feats] == ["unverified", "missing", "verified", "missing", "missing"]
     assert all(f.description and f.tooltip for f in feats)
+    # basic toggles are on by default, the opt-in (advanced) ones are off
+    assert {f.key: (f.group, f.default_on) for f in feats} == {
+        "stereo": ("basic", True), "highpass": ("basic", True), "gain": ("basic", True),
+        "bitrate": ("advanced", False), "noise": ("advanced", False)}
+    assert vm.BASIC_KEYS == ("stereo", "highpass", "gain") and vm.ADVANCED_KEYS == ("bitrate", "noise")
+
+
+def test_bitrate_text_states_the_384_kbps_floor():
+    bitrate = next(f for f in vm.build_features({}) if f.key == "bitrate")
+    assert "384" in bitrate.label and "384" in bitrate.description and "384" in bitrate.tooltip
+    assert "384" in vm.ADVANCED_NOTE and "off by default" in vm.ADVANCED_NOTE
+
+
+SIGS = [
+    NS(id="stereo-a", feature="stereo", default=True, status="unverified", builds=("1.0.9274",)),
+    NS(id="gain-agc-a", feature="gain", default=True, status="unverified", builds=("1.0.9274",)),
+    NS(id="gain-ns-a", feature="gain", default=False, status="unverified", builds=("1.0.9274",)),
+    NS(id="gain-ns-b", feature="gain", default=False, status="unverified", builds=("1.0.9274",)),
+    NS(id="bitrate-a", feature="bitrate", default=False, status="verified", builds=("1.0.9274",)),
+    NS(id="highpass-old", feature="highpass", default=True, status="unverified", builds=("0.9.0",)),
+]
+
+
+def test_signature_ids_split_default_and_opt_in_signatures_of_one_feature():
+    assert vm.signature_ids("gain", SIGS, "1.0.9274") == ["gain-agc-a"]          # basic: default sigs only
+    assert vm.signature_ids("noise", SIGS, "1.0.9274") == ["gain-ns-a", "gain-ns-b"]
+    assert vm.signature_ids("bitrate", SIGS, "1.0.9274") == ["bitrate-a"]
+    assert vm.signature_ids("highpass", SIGS, "1.0.9274") == []                  # other build only
+    assert vm.signature_ids("highpass", SIGS, None) == ["highpass-old"]          # build unknown: no filter
+
+
+def test_signature_status_by_key():
+    out = vm.signature_status_by_key(SIGS, "1.0.9274")
+    assert out == {"stereo": "unverified", "gain": "unverified", "bitrate": "verified", "noise": "unverified"}
+
+
+# ---- core states -----------------------------------------------------------------------
+def test_normalize_status_reads_the_core_state_field():
+    st = vm.normalize_status({"state": "patched", "patched": True, "backup_present": True, "user_disabled": False})
+    assert st.patched and st.state == "patched" and not st.partial
+    assert vm.normalize_status({"state": "update_needed"}).update_needed
+    assert vm.normalize_status({"state": "missing"}).missing
+    assert vm.normalize_status({"state": "original"}).patched is False
+
+
+def test_install_state_partial_and_custom_sets():
+    S = vm.InstallStatus
+    broken = S(state="partial", raw={"signatures": {"a": "already", "b": "no_match"}})
+    assert broken.broken and not broken.custom_set
+    pill = vm.install_state(broken, True).pill
+    assert (pill.text, pill.tone) == ("Partly patched", "warn") and vm.install_state(broken, True).active
+    # only some features were applied on purpose (e.g. advanced-only): that is an active custom set
+    custom = S(state="partial", raw={"signatures": {"a": "already", "b": "applied", "c": "skipped"}})
+    assert custom.custom_set
+    assert vm.install_state(custom, True) == vm.InstallState("active", vm.Pill("Active \u00b7 custom set", "ok"), True)
+    assert vm.patch_controls(vm.install_state(broken, True), True, False, True).patch_label == "Complete patch"
+    # without per-signature info a partial is treated as broken (safe side)
+    assert S(state="partial").broken
+
+
+def test_install_state_off_pending_and_missing():
+    S = vm.InstallStatus
+    pending = vm.install_state(S(patched=True, user_disabled=True, state="patched"), True)
+    assert pending.active and pending.pill.tone == "warn" and "off pending" in pending.pill.text
+    gone = vm.install_state(S(state="missing"), True)
+    assert gone.code == "missing" and gone.pill.tone == "error"
+    c = vm.patch_controls(gone, True, False, True)
+    assert not c.patch_enabled and c.restore_enabled and c.master_enabled
 
 
 # ---- reports / steps -----------------------------------------------------------------
@@ -173,6 +241,35 @@ def test_summarize_report_ok_and_failure():
     dry = vm.summarize_report(_report(("a", "applied")), dry_run=True)
     assert dry.dry_run and dry.summary.startswith("Dry run")
     assert not vm.summarize_report(_report()).ok
+
+
+def _core_report(outcome, error="", pairs=(("a", "applied"), ("b", "already")), dry=False):
+    rep = _report(*pairs, dry=dry)
+    rep.outcome, rep.error = outcome, error
+    return rep
+
+
+def test_summarize_report_uses_the_core_outcome_and_friendly_text():
+    ok = vm.summarize_report(_core_report("applied"))
+    assert ok.ok and ok.kind == "" and ok.outcome == "applied" and "1 change(s) applied" in ok.summary
+    assert vm.summarize_report(_core_report("already")).summary.startswith("Already patched")
+    dry = vm.summarize_report(_core_report("applied", dry=True), dry_run=True)
+    assert dry.ok and dry.summary.startswith("Dry run")
+    expect = {"partial": "signature", "signature_problem": "signature", "no_signatures": "other",
+              "locked": "running", "discord_running": "running", "error": "other"}
+    for outcome, kind in expect.items():
+        info = vm.summarize_report(_core_report(outcome, "boom"))
+        assert not info.ok and info.kind == kind and info.summary, outcome
+        assert "Traceback" not in info.summary
+    assert "boom" in vm.summarize_report(_core_report("error", "boom")).summary
+    assert "Close Discord" in vm.summarize_report(_core_report("locked")).summary
+
+
+def test_restore_message_kinds():
+    assert vm.restore_message("no_backup")[1] == "other" and "backup" in vm.restore_message("no_backup")[0]
+    assert vm.restore_message("locked")[1] == "running"
+    assert vm.restore_message("discord_running")[1] == "running"
+    assert vm.restore_message("weird", "detail text") == ("detail text", "other")
 
 
 def test_steps_for():
