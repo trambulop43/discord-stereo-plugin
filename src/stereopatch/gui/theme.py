@@ -6,6 +6,7 @@ display so tests can assert WCAG contrast on the palette.
 """
 from __future__ import annotations
 
+import os
 import sys
 from typing import Dict, Tuple
 
@@ -128,7 +129,8 @@ def init(root) -> None:
     """Resolve DPI scale and the best available font families for *root*."""
     from tkinter import font as tkfont
 
-    set_scale(root.winfo_fpixels("1i") / 96.0)
+    override = os.environ.get("STEREOPATCH_GUI_SCALE")   # for testing high-DPI layouts
+    set_scale(float(override) if override else root.winfo_fpixels("1i") / 96.0)
     families = set(tkfont.families(root))
     for cand in ("Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Inter", "Arial"):
         if cand in families:

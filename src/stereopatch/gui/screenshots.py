@@ -20,9 +20,9 @@ from .app_window import AppWindow
 from .demo_backend import DemoBackend
 
 
-def _frame_rect(win: AppWindow) -> tuple:
+def _frame_rect(win, top=None) -> tuple:
     """Outer window bounds (including the title bar) in screen pixels."""
-    root = win.root
+    root = top or win.root
     root.update_idletasks()
     hwnd = ctypes.windll.user32.GetParent(root.winfo_id()) or root.winfo_id()
     rect = ctypes.wintypes.RECT()
@@ -32,13 +32,19 @@ def _frame_rect(win: AppWindow) -> tuple:
     return rect.left, rect.top, rect.right, rect.bottom
 
 
-def grab(win: AppWindow, path: Path, widget=None, settle: float = 0.35) -> Path:
+def grab(win: AppWindow, path: Path, widget=None, settle: float = 0.35, top=None) -> Path:
     win.root.lift()
     win.root.attributes("-topmost", True)
+    end = time.time() + settle          # keep pumping so tweens/animations really finish
+    while time.time() < end:
+        win.update_now(1)
+        time.sleep(0.01)
     win.update_now()
-    time.sleep(settle)
-    win.update_now()
-    if widget is not None:
+    if top is not None:
+        top.lift()
+        l, t, r, b = _frame_rect(win, top)
+        box = (l + 1, t + 1, r - 1, b - 1)
+    elif widget is not None:
         widget.update_idletasks()
         x, y = widget.winfo_rootx(), widget.winfo_rooty()
         box = (x, y, x + widget.winfo_width(), y + widget.winfo_height())
@@ -71,6 +77,7 @@ def run(outdir: Path) -> None:
     win.update_now(6)
 
     def scenario(name: str, page: str = "patch") -> None:
+        win.toasts.clear()
         win.navigate(page, animate=False)
         win.set_demo_scenario(name)
         settle_patch(win)
@@ -88,6 +95,13 @@ def run(outdir: Path) -> None:
 
     scenario("update")
     grab(win, outdir / "patch_update_needed.png")
+
+    # keyboard focus ring + hover state
+    scenario("licensed")
+    win.pages["patch"].patch_btn.focus_force()
+    win.pages["patch"].dry_btn._enter()
+    grab(win, outdir / "patch_keyboard_focus_and_hover.png")
+    win.pages["patch"].dry_btn._leave()
 
     scenario("unlicensed")
     grab(win, outdir / "patch_unlicensed_locked.png")
@@ -121,7 +135,7 @@ def run(outdir: Path) -> None:
             dlg = [w for w in win.root.winfo_children() if w.winfo_class() == "Toplevel" and w.winfo_viewable()]
             if dlg:
                 dlg[-1].attributes("-topmost", True)
-                grab(win, outdir / "confirm_dialog.png", widget=dlg[-1], settle=0.2)
+                grab(win, outdir / "confirm_dialog.png", top=dlg[-1], settle=0.25)
                 shot["done"] = True
             for d in dlg:
                 try:
@@ -158,6 +172,15 @@ def run(outdir: Path) -> None:
     win.navigate("about", animate=False)
     win.update_now(8)
     grab(win, outdir / "about.png")
+
+    # --- minimum window size ----------------------------------------------
+    win.toasts.clear()
+    win.navigate("patch", animate=False)
+    win.set_demo_scenario("licensed")
+    settle_patch(win)
+    win.root.geometry("900x620")
+    win.update_now(10)
+    grab(win, outdir / "patch_min_size_900x620.png", settle=0.5)
 
     win.root.destroy()
 

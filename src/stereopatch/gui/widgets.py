@@ -850,6 +850,12 @@ class ToastManager:
         tween(card, 190, lambda p, en=entry: self._set_offset(en, int(S(46) * (1 - p))))
         card.after(duration, lambda en=entry: self.dismiss(en))
 
+    def clear(self) -> None:
+        for en in list(self._toasts):
+            en["dead"] = True
+            en["card"].destroy()
+        self._toasts.clear()
+
     def _set_offset(self, entry: dict, off: int) -> None:
         entry["offset"] = off
         self._layout()
@@ -909,7 +915,7 @@ def confirm_dialog(root: tk.Misc, title: str, message: str, confirm_text: str = 
     badge._photo = ImageTk.PhotoImage(  # type: ignore[attr-defined]
         render.channel_tile(S(40), fg, soft) if not danger else _icon_tile("alert", S(40), fg, soft))
     badge.configure(image=badge._photo)  # type: ignore[attr-defined]
-    badge.pack(side="left", padx=(0, S(14)))
+    badge.pack(side="left", padx=(0, S(14)), anchor="n")
     col = tk.Frame(head, bg=theme.BG)
     col.pack(side="left", fill="x", expand=True)
     label(col, title, "title", theme.TEXT, theme.BG).pack(fill="x")

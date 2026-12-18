@@ -42,8 +42,10 @@ def _hgrad(w: int, h: int, c1: str, c2: str) -> Image.Image:
 
 def _round_mask(w: int, h: int, r: int, inset: float = 0.0) -> Image.Image:
     m = Image.new("L", (w, h), 0)
-    d = ImageDraw.Draw(m)
-    d.rounded_rectangle((inset, inset, w - 1 - inset, h - 1 - inset), radius=max(0, r - inset), fill=255)
+    x1, y1 = w - 1 - inset, h - 1 - inset
+    if x1 < inset or y1 < inset:        # shape smaller than its own border: nothing inside
+        return m
+    ImageDraw.Draw(m).rounded_rectangle((inset, inset, x1, y1), radius=max(0, r - inset), fill=255)
     return m
 
 

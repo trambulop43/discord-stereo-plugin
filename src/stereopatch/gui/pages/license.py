@@ -94,8 +94,7 @@ class LicensePage(Page):
         self.entry = make_entry(row, "Paste license key here", height=44)
         self.entry.pack(side="left", fill="x", expand=True)
         self.entry.bind("<Return>", lambda e: self._activate())
-        self.msg = WrapLabel(b, "", "label", theme.TEXT_3, theme.SURFACE)
-        self.msg.pack(fill="x", pady=(S(10), 0))
+        self.msg = WrapLabel(b, "", "label", theme.TEXT_3, theme.SURFACE)   # packed only while it has text
         self.add(card)
 
     # ------------------------------------------------------------------ state
@@ -157,6 +156,10 @@ class LicensePage(Page):
     def _message(self, text: str, tone: str = "muted") -> None:
         fg = theme.TONES.get(tone, theme.TONES["muted"])[0]
         self.msg.configure(text=text, fg=fg)
+        if text:
+            self.msg.pack(fill="x", pady=(S(10), 0))
+        else:
+            self.msg.pack_forget()
 
     def _activate(self) -> None:
         token = clean_token(self.entry.get())
