@@ -3,10 +3,12 @@
   "description": "EngineAudioTransport capture-format negotiation: ignore the JS-settable setVoiceChannelCountCap() clamp so capture channels = max sender channels (encoder) bounded only by the input device.",
   "feature": "stereo",
   "builds": [
-    "1.0.9274"
+    "1.0.9274",
+    "1.0.9275"
   ],
   "module_sha256": [
-    "2051E34987BD16A1C937A0F100EB4E4FD81BC13721B94894C3B5714EFCDD95B7"
+    "2051E34987BD16A1C937A0F100EB4E4FD81BC13721B94894C3B5714EFCDD95B7",
+    "7BD964FC979C89E3B3029029A8F2EFDAB4041D4D4792819CAD71967997D270B9"
   ],
   "status": "unverified",
   "pattern": "41 B9 50 02 00 00 85 C9 75 ?? 8B 8F D0 FC 00 00 41 B9 E8 01 00 00 48 85 C9 74 ?? 49 39 CD 4C 0F 43 E9 49 8B 0A 49 39 CD 4C 0F 43 E9 4D 89 6E 28",

@@ -690,6 +690,7 @@ def _uninstall_value_names():
 def test_spec_bundles_signatures_pillow_and_both_builds():
     spec = (PACKAGING / "stereopatch.spec").read_text(encoding="utf-8")
     for needle in ("PIL.ImageTk", "signatures", "console=True", "console=False",
-                   "stereopatch.cli_license", "stereopatch.gui.cli_hook", "stereopatch.gate", "stereopatch.app",
+                   "stereopatch.cli_license", "stereopatch.cli_trace", "stereopatch.jspatches",
+                   "stereopatch.gui.cli_hook", "stereopatch.gate", "stereopatch.app",
                    si.CLI_EXE.removesuffix(".exe"), si.GUI_EXE.removesuffix(".exe")):
         assert needle in spec, needle

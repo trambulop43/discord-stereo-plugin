@@ -179,7 +179,12 @@ class RealBackend(Backend):
 
     @staticmethod
     def _load_signatures() -> List[Any]:
-        return list(_import("signatures").load_signatures())
+        sigs = list(_import("signatures").load_signatures())
+        try:    # the index.js hook rides with the stereo / bitrate toggles
+            sigs.extend(_import("jspatches").JS_PATCHES)
+        except Exception:
+            pass
+        return sigs
 
     def feature_signatures(self, install: Optional[InstallInfo] = None) -> Dict[str, str]:
         try:

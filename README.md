@@ -1,8 +1,8 @@
 # discord-stereo-plugin
 
-Patches Discord's voice module (`discord_voice.node`) for **stereo**, an **unfiltered mic signal**
-(no high-pass, no automatic gain) and, optionally, a **higher bitrate**. Windows, Discord Stable
-(tested build: `app-1.0.9274`).
+Patches Discord's voice module (`discord_voice.node`, plus one line of its `index.js`) for **stereo**,
+an **unfiltered mic signal** (no high-pass, no automatic gain) and, optionally, a **higher bitrate**.
+Windows, Discord Stable (signatures match builds `app-1.0.9274` and `app-1.0.9275`).
 
 > **Read this first**
 > - Modifying the Discord client violates Discord's Terms of Service. Account risk is real. Try it on an alt account.
@@ -52,7 +52,8 @@ Compare the SHA-256 of the zip with the one in the release notes before you run 
 ```
 
 Before the first write the tool saves the original module (`discord_voice.node.stereopatch.bak`) and a
-checksum manifest next to it. `restore` puts that exact file back and keeps the patch off, so the automatic
+checksum manifest next to it; `index.js` gets the same treatment (`index.js.stereopatch.bak`,
+`stereopatch.js.json`). `restore` puts those exact files back and keeps the patch off, so the automatic
 re-patch task (below) will not turn it on again. Run `patch` again to turn it back on.
 
 ## What gets patched
@@ -68,6 +69,33 @@ re-patch task (below) will not turn it on again. Run `patch` again to turn it ba
 The bitrate patch does not lift a cap, because Discord's 64/96/128/384 kbps limit comes from its own
 JavaScript. It makes your encoder run at no less than 384 kbps, so you upload about 384 kbps all the time.
 That is why it is off by default.
+
+### The `index.js` hook
+Next to the native module sits Discord's small `index.js`, which forwards every voice connection's
+`setTransportOptions(options)` to the native code. The tool replaces that one property with the same call
+fed through a tiny function (between `/*stereopatch:begin v1*/` and `/*stereopatch:end*/`, on a single line,
+so removing it gives back the original text byte for byte):
+
+| Id | Feature | Does | In a plain `patch`? |
+|---|---|---|---|
+| `js-stereo-channels` | `stereo` | asks for a 2-channel `audioEncoder` | yes |
+| `js-bitrate-target` | `bitrate` | raises `encodingVoiceBitRate` to at least 256 kbps, never lowers it | no, opt-in |
+
+The hook only touches plain option objects, passes anything else through unchanged, and falls back to the
+original options if anything throws. It does no network access. Discord often already sends two channels,
+so `js-stereo-channels` may change nothing; the native `stereo-*` patches are what make the encoder
+produce stereo. To see what is really going on:
+
+```powershell
+.\StereoPatch.exe trace on      # then restart Discord and join a voice channel
+.\StereoPatch.exe trace show    # "channels 1 -> 2" = the hook changed it, a bare "2" = Discord sent 2
+.\StereoPatch.exe trace off
+```
+
+Tracing writes only key names and the encoder fields (no tokens, addresses or other values) to
+`%APPDATA%\StereoPatch\transport-trace.log`, and only while `trace.on` exists next to it (the log stops
+growing at 200 KB). If a Discord update changes `index.js` so the anchor no longer matches, `patch` reports
+`partial` for that item and the native patch still applies.
 
 ```powershell
 .\StereoPatch.exe patch --features bitrate               # every signature of a feature, opt-in ones included
@@ -118,7 +146,8 @@ issues keys and the private signing key are **not in this repository**.
 2. In Discord, turn off noise suppression, echo cancellation and automatic gain control, or you will be measuring those.
 3. **Stereo:** play a left-only tone through a virtual cable as your mic. The listener should hear it only on the left.
 4. **High-pass:** play a sweep below 100 Hz. The low end should come through.
-5. If something is off, bisect with `--only`, and use `restore` to go back.
+5. Not sure what Discord is sending the voice engine? `trace on`, restart Discord, join a call, `trace show` (see [The `index.js` hook](#the-indexjs-hook)).
+6. If something is off, bisect with `--only`, and use `restore` to go back.
 
 Open questions (what Discord's JavaScript passes down, the receiving client, the capture path) are in the
 recon notes in `docs/`.

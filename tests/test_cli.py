@@ -85,9 +85,10 @@ def test_patch_dry_run_json_writes_nothing(env_install, fake_gate, capsys):
     assert rep["outcome"] == "applied" and rep["wrote"] is False and rep["backup"] is None
     assert {r["id"]: r["status"] for r in rep["results"]} == {
         "test-stereo": "applied", "test-highpass": "applied",
-        "test-bitrate": "applied", "test-gain": "applied"}
+        "test-bitrate": "applied", "test-gain": "applied",
+        "js-stereo-channels": "applied", "js-bitrate-target": "skipped"}
     assert env_install.read() == before
-    assert sorted(p.name for p in env_install.module_dir.iterdir()) == ["discord_voice.node"]
+    assert sorted(p.name for p in env_install.module_dir.iterdir()) == ["discord_voice.node", "index.js"]
 
 
 def test_patch_restore_cycle_and_idempotency(env_install, fake_gate, capsys):
@@ -124,7 +125,10 @@ def test_features_flag(env_install, fake_gate, capsys):
     code, _, err = run(capsys, "patch", "--features", "volume")
     assert code == 1 and "unknown feature" in err
     code, data, _ = run_json(capsys, "patch", "--features", "all")
-    assert code == 0 and {r["status"] for r in data["reports"][0]["results"]} == {"already", "applied"}
+    # "all" = the default set: the opt-in js-bitrate-target stays skipped
+    st = {r["id"]: r["status"] for r in data["reports"][0]["results"]}
+    assert code == 0 and st.pop("js-bitrate-target") == "skipped"
+    assert set(st.values()) == {"already", "applied"}
 
 
 def test_patch_clears_disabled_flag_and_restore_sets_it(env_install, fake_gate, capsys):
@@ -276,7 +280,7 @@ def test_help_and_version_exit_0(capsys):
 
 
 def test_extension_module_names_match_contract():
-    assert cli.EXTENSION_MODULES == ["cli_license", "selfinstall", "gui.cli_hook"]
+    assert cli.EXTENSION_MODULES == ["cli_license", "cli_trace", "selfinstall", "gui.cli_hook"]
 
 
 def test_missing_extensions_are_silently_skipped(env_install, capsys):

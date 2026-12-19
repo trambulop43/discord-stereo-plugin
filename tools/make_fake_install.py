@@ -82,6 +82,23 @@ def write_signature_files(directory: Path, sigs: list[dict[str, Any]] | None = N
     return paths
 
 
+# A few lines shaped like Discord's voice-module index.js: only the parts the JS hook touches
+# (the wrapper around setTransportOptions) and the globals the hook relies on (fs, path).
+FAKE_INDEX_JS = """\
+"use strict";
+const fs = require('fs');
+const path = require('path');
+function bindConnectionInstance(instance) {
+    return {
+        destroy: () => instance.destroy(),
+        setTransportOptions: (options) => instance.setTransportOptions(options),
+        setSelfMute: (mute) => instance.setSelfMute(mute),
+    };
+}
+module.exports = { bindConnectionInstance };
+"""
+
+
 @dataclass
 class FakeInstall:
     local_app_data: Path
@@ -96,6 +113,10 @@ class FakeInstall:
 
     def read(self) -> bytes:
         return self.voice_node.read_bytes()
+
+    @property
+    def index_js(self) -> Path:
+        return self.module_dir / "index.js"
 
 
 def make_module_bytes(size: int = 1_000_000, seed: int = 1234,
@@ -149,6 +170,7 @@ def build_fake_install(local_app_data: Path, *, channel: str = "Stable",
     data, offsets = make_module_bytes(size, seed, copies)
     node = module_dir / "discord_voice.node"
     node.write_bytes(data)
+    (module_dir / "index.js").write_text(FAKE_INDEX_JS, encoding="utf-8", newline="\n")
     (root / "Update.exe").write_bytes(b"MZ")  # decoration only
     return FakeInstall(local_app_data, root, app_dir, module_dir, node, channel, app_version,
                        offsets, default_signature_dicts())

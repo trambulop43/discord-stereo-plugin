@@ -3,10 +3,12 @@
   "description": "Opus send-side: force AudioEncoderOpusImpl num_channels=2 regardless of the SDP 'stereo' fmtp (also makes the encoder application kAudio instead of kVoip).",
   "feature": "stereo",
   "builds": [
-    "1.0.9274"
+    "1.0.9274",
+    "1.0.9275"
   ],
   "module_sha256": [
-    "2051E34987BD16A1C937A0F100EB4E4FD81BC13721B94894C3B5714EFCDD95B7"
+    "2051E34987BD16A1C937A0F100EB4E4FD81BC13721B94894C3B5714EFCDD95B7",
+    "7BD964FC979C89E3B3029029A8F2EFDAB4041D4D4792819CAD71967997D270B9"
   ],
   "status": "unverified",
   "pattern": "BD 01 00 00 00 80 BC 24 ?? ?? ?? ?? 01 75 ?? 48 8B 84 24 ?? ?? ?? ?? 48 83 BC 24 ?? ?? ?? ?? 01 75 ?? 48 83 F8 10 72 ?? 48 8B 9C 24 ?? ?? ?? ?? 31 ED 80 3B 31 40 0F 94 C5 FF C5",

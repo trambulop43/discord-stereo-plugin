@@ -3,10 +3,12 @@
   "description": "AudioProcessingImpl::InitializeHighPassFilter: return immediately so the APM capture high-pass filter submodule is never created (covers high_pass_filter.enabled, echo_canceller.enforce_high_pass_filtering and the 'noise suppressor requires HPF' rule).",
   "feature": "highpass",
   "builds": [
-    "1.0.9274"
+    "1.0.9274",
+    "1.0.9275"
   ],
   "module_sha256": [
-    "2051E34987BD16A1C937A0F100EB4E4FD81BC13721B94894C3B5714EFCDD95B7"
+    "2051E34987BD16A1C937A0F100EB4E4FD81BC13721B94894C3B5714EFCDD95B7",
+    "7BD964FC979C89E3B3029029A8F2EFDAB4041D4D4792819CAD71967997D270B9"
   ],
   "status": "unverified",
   "pattern": "41 56 56 57 53 48 83 EC 28 89 D3 48 89 CE 80 B9 ?? ?? ?? ?? 01 75 ?? 0F B6 86 ?? ?? ?? ?? 80 BE ?? ?? ?? ?? 00 74 ?? EB ?? 31 C0 80 BE ?? ?? ?? ?? 00 75 ?? 80 BE ?? ?? ?? ?? 00 75 ?? 0A 86 ?? ?? ?? ?? A8 01",

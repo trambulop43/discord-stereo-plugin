@@ -124,6 +124,30 @@ GUI and packaging call ONLY `app.py`, `license.py`, `discovery.py`.
 - Exit codes: 0 ok, 1 other error/usage, 2 no installs, 3 license, 4 signature problem, 5 Discord running,
   6 installed but task/uninstall entry could not be created.
 
+## index.js hook (`jspatches.py`)
+- `jspatches.JS_PATCHES`: `js-stereo-channels` (feature `stereo`, default) and `js-bitrate-target`
+  (feature `bitrate`, `default: false`). They duck-type as signatures (`id`, `feature`, `default`, `status`,
+  `builds`), so `--features`, `--only`, the license gate and the GUI toggles treat them like any signature.
+- One anchor (`setTransportOptions: (options) => instance.setTransportOptions(options),`) must occur exactly
+  once. The hook lives between `/*stereopatch:begin v1*/` and `/*stereopatch:end*/` on one line;
+  `jspatches.unhook` removes it exactly. Modules accumulate (the result of patching again is the union).
+- Engine: `plan/apply(..., js_patches=)` (default `None` = leave index.js alone; `app` always passes
+  `JS_PATCHES`). Results are appended to `PatchReport.results` with ids `js-*`. Files in the module dir:
+  `index.js.stereopatch.bak` and `stereopatch.js.json` (own manifest: `sha256_original`, `sha256_patched`,
+  `sha256_patched_history`, `modules`). The backup is the *unhooked* text and is reused only while it verifies.
+- Rules: native write first, then index.js (atomic, hash-verified, rolled back on mismatch); an index.js
+  failure after the native write reports `locked`/`error` with `wrote == true`; if no native signature
+  matches, the hook is **not** written alone (its result is `skipped`).
+- `restore_report` restores both files; a native `no_backup` is never turned into success by the JS part.
+  Without a JS backup the hook is cut out by its markers. `purge` also removes the JS files and refuses
+  while the hook is present.
+- `status()` has a `js` object (`hooked`, `modules`, `backup_present`, `backup_valid`, `problem`) and the
+  `js-*` ids in `signatures`. `patched` needs both halves; a node patched by an older tool shows `partial`;
+  `update_needed` and `missing` are never hidden by the hook.
+- `cli_trace.register`: `trace on|off|show [--lines N --raw]|clear` (no license). The hook logs only while
+  `trace.on` exists in `%APPDATA%\StereoPatch` (or `STEREOPATCH_HOME`), key names plus encoder fields only,
+  capped at 200 KB.
+
 ## Licensing
 - Token store: `%APPDATA%\StereoPatch\license.key` (or `STEREOPATCH_HOME`). Machine id has no env override.
 - `LicenseResult.token_id`, `license.remove_token`, `has_feature`, `format_expiry`. A `"*"` entry in `feat` = all features.
