@@ -45,6 +45,7 @@ hiddenimports = sorted(set(_walk_modules()) | {
     "stereopatch.cli", "stereopatch.app", "stereopatch.discovery", "stereopatch.signatures",
     "stereopatch.engine", "stereopatch.process", "stereopatch.license", "stereopatch._pubkey",
     "stereopatch.gate", "stereopatch.cli_license", "stereopatch.selfinstall",
+    "stereopatch.cli_trace", "stereopatch.jspatches",
     "stereopatch.gui", "stereopatch.gui.cli_hook",
     "PIL", "PIL.ImageTk", "PIL._tkinter_finder", "tkinter", "winreg",
     "cryptography.hazmat.primitives.asymmetric.ed25519",

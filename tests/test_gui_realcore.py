@@ -57,8 +57,11 @@ def test_basic_toggles_patch_the_default_signatures_only(gui):
     steps = []
     rep = backend.run_patch(inst, ["stereo", "highpass", "gain"], progress=steps.append)
     assert rep.ok and rep.outcome == "applied" and rep.kind == ""
-    assert {ln.sig_id for ln in rep.results if ln.status == "applied"} == {"test-stereo", "test-highpass", "test-gain"}
+    # the index.js hook (js-stereo-channels) rides with the Stereo toggle; the opt-in js-bitrate-target does not
+    assert {ln.sig_id for ln in rep.results if ln.status == "applied"} == {
+        "test-stereo", "test-highpass", "test-gain", "js-stereo-channels"}
     assert fake.read() != original
+    assert "stereopatch:begin" in fake.index_js.read_text(encoding="utf-8")
     assert steps[-1] == "verify"
     st = backend.get_status(inst)
     assert st.patched and st.state == "patched"

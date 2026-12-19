@@ -19,7 +19,7 @@ from . import __version__, app, engine, signatures
 
 EXIT_OK, EXIT_ERROR, EXIT_NO_INSTALLS, EXIT_LICENSE, EXIT_SIGNATURE, EXIT_RUNNING = 0, 1, 2, 3, 4, 5
 
-EXTENSION_MODULES = ["cli_license", "selfinstall", "gui.cli_hook"]
+EXTENSION_MODULES = ["cli_license", "cli_trace", "selfinstall", "gui.cli_hook"]
 
 _PATCH_EXIT = {
     engine.OUTCOME_APPLIED: EXIT_OK,
@@ -148,6 +148,10 @@ def cmd_status(args: argparse.Namespace) -> int:
         _say(args, f"  backup       : {'present' if st['backup_present'] else 'none'}"
                    + (" (verified)" if st["backup_valid"] else ""))
         _say(args, f"  sha256       : {st['sha256']}")
+        js = st.get("js") or {}
+        _say(args, "  index.js     : "
+                   + (f"hooked ({', '.join(js.get('modules') or [])})" if js.get("hooked") else "not hooked")
+                   + (" (backup verified)" if js.get("backup_valid") else ""))
         for sid, sstat in sorted(st["signatures"].items()):
             _say(args, f"  signature    : {sid}: {sstat}")
         if st.get("signature_error"):
@@ -255,8 +259,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "features (default: the default set, which leaves out opt-in "
                         "signatures such as the bitrate floor and noise suppression)")
     p.add_argument("--only", metavar="IDS",
-                   help="comma list of exact signature ids to apply (overrides --features); "
-                        "use it to bisect a bad patch")
+                   help="comma list of exact signature ids to apply, native or js-* (overrides "
+                        "--features); use it to bisect a bad patch")
     add("restore", "restore the original voice module and keep the patch off (no license needed)",
         cmd_restore)
 

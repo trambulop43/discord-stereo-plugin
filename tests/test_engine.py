@@ -25,7 +25,8 @@ def patch_positions(sig_dict, offset):
 
 
 def artifacts(install):
-    return sorted(p.name for p in install.module_dir.iterdir())
+    """Files next to the module. index.js belongs to the JS hook (tests/test_jspatch.py)."""
+    return sorted(p.name for p in install.module_dir.iterdir() if p.name != "index.js")
 
 
 def build(tmp_path, **kw):

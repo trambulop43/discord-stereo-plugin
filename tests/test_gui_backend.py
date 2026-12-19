@@ -95,7 +95,10 @@ def core(monkeypatch):
         NS(id="gain-agc", feature="gain", default=True, status="verified", builds=["9.9.9"]),
         NS(id="gain-ns", feature="gain", default=False, status="unverified", builds=["1.0.9274"]),
     ]
-    for name, mod in (("app", app), ("license", lic), ("discovery", disc), ("signatures", sigs)):
+    js = types.ModuleType("stereopatch.jspatches")    # the real hook is covered in test_jspatch.py
+    js.JS_PATCHES = ()
+    for name, mod in (("app", app), ("license", lic), ("discovery", disc), ("signatures", sigs),
+                      ("jspatches", js)):
         monkeypatch.setitem(sys.modules, f"stereopatch.{name}", mod)
     st["app"], st["lic"], st["inst"] = app, lic, inst
     return st

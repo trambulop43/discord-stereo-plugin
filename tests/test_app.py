@@ -29,7 +29,8 @@ def test_list_installs_and_preview(env_install):
     rep = app.preview(inst, ["stereo"])
     assert rep.dry_run and {r.sig_id: r.status for r in rep.results} == {
         "test-stereo": "applied", "test-highpass": "skipped",
-        "test-bitrate": "skipped", "test-gain": "skipped"}
+        "test-bitrate": "skipped", "test-gain": "skipped",
+        "js-stereo-channels": "applied", "js-bitrate-target": "skipped"}
     assert env_install.read() == before
 
 
@@ -260,7 +261,10 @@ def test_get_status_contains_everything_the_gui_needs(env_install, fake_gate):
     for key in ("channel", "app_version", "state", "patched", "backup_present",
                 "user_disabled", "sha256", "signatures", "update_needed"):
         assert key in st
-    assert st["state"] == "original" and set(st["signatures"].values()) == {"applied"}
+    native = {k: v for k, v in st["signatures"].items() if not k.startswith("js-")}
+    assert st["state"] == "original" and set(native.values()) == {"applied"}
+    assert st["signatures"]["js-stereo-channels"] == "applied"
+    assert st["js"]["hooked"] is False
     json.dumps(st)                                   # JSON-serializable
 
 

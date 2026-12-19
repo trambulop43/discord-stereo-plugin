@@ -11,6 +11,11 @@ Safety rules (see docs/CONTRACTS.md):
 * ``dry_run`` never writes anything;
 * a locked module (Discord running) yields ``outcome == "locked"``, not a traceback.
 
+``index.js`` (the voice module's JS shim) gets a second, independent patch (``jspatches.py``):
+one reversible hook with its own backup (``index.js.stereopatch.bak``) and manifest
+(``stereopatch.js.json``). It follows the same rules: exact-anchor match, backup before the
+first write, atomic replace, verified hash, restore from the verified backup.
+
 Besides the manifest, a small per-install state file (``stereopatch.state.json`` in the
 Discord root, which survives module updates) remembers the *user_disabled* choice and the
 last patched module so a Discord update can be told apart from "never patched".
@@ -25,7 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import __version__
+from . import __version__, jspatches
 from .discovery import Install
 from .signatures import FEATURES, Signature, find_matches
 
@@ -33,6 +38,7 @@ BACKUP_SUFFIX = ".stereopatch.bak"
 TMP_SUFFIX = ".stereopatch.tmp"
 MANIFEST_NAME = "stereopatch.json"
 STATE_NAME = "stereopatch.state.json"
+JS_MANIFEST_NAME = "stereopatch.js.json"
 MANIFEST_SCHEMA = 1
 
 # PatchReport.outcome values
@@ -154,6 +160,18 @@ def manifest_path(install: Install) -> Path:
 
 def state_path(install: Install) -> Path:
     return install.root / STATE_NAME
+
+
+def js_path(install: Install) -> Path:
+    return install.module_dir / jspatches.JS_NAME
+
+
+def js_backup_path(install: Install) -> Path:
+    return install.module_dir / (jspatches.JS_NAME + BACKUP_SUFFIX)
+
+
+def js_manifest_path(install: Install) -> Path:
+    return install.module_dir / JS_MANIFEST_NAME
 
 
 def _now() -> str:
@@ -375,6 +393,53 @@ def _evaluate(data: bytes, sigs: Iterable[Signature], feats: set[str] | None,
     return evals
 
 
+@dataclass
+class _JsEval:
+    """Result of looking at ``index.js`` for a set of JS patches (see jspatches.py)."""
+    results: list[SigResult] = field(default_factory=list)
+    raw: bytes | None = None             # index.js as read (only when it could be planned)
+    base: bytes = b""                    # the same text with any hook of ours removed
+    new_text: str | None = None          # what to write, None when nothing changes
+    applied: list[str] = field(default_factory=list)   # ids that will be written
+
+
+def _evaluate_js(install: Install, js_patches: Iterable[Any] | None, feats: set[str] | None,
+                 only: set[str] | None) -> _JsEval:
+    """Pure with respect to the disk except for one read of index.js. Never writes."""
+    patches = list(js_patches or [])
+    out = _JsEval()
+    if not patches:
+        return out
+    wanted: list[str] = []
+    skipped: dict[str, SigResult] = {}
+    for p in patches:
+        reason = skip_reason(p, feats, only)
+        if reason is None:
+            wanted.append(p.id)
+        else:
+            skipped[p.id] = SigResult(p.id, "skipped", [], reason)
+    decided: dict[str, tuple[str, str]] = {}
+    if wanted:
+        target = js_path(install)
+        try:
+            raw = target.read_bytes()
+            text = raw.decode("utf-8")
+        except FileNotFoundError:
+            decided = {i: ("no_match", f"{target.name} not found next to the voice module") for i in wanted}
+        except (OSError, UnicodeDecodeError) as exc:
+            decided = {i: ("no_match", f"cannot read {target.name}: {exc}") for i in wanted}
+        else:
+            decided, out.new_text = jspatches.plan(text, wanted, jspatches.trace_dir())
+            out.raw = raw
+            state = jspatches.inspect(text)
+            out.base = state.base.encode("utf-8") if state.problem is None else b""
+            out.applied = [i for i, (status, _d) in decided.items() if status == "applied"]
+    for p in patches:
+        out.results.append(skipped[p.id] if p.id in skipped
+                           else SigResult(p.id, decided[p.id][0], [], decided[p.id][1]))
+    return out
+
+
 def _outcome(results: list[SigResult]) -> str:
     active = [r for r in results if r.status != "skipped"]
     if not active:
@@ -433,43 +498,26 @@ def _read_module(install: Install, report: PatchReport) -> bytes | None:
 # plan / apply
 # ---------------------------------------------------------------------------
 def plan(install: Install, sigs: Iterable[Signature], features: set[str] | None = None,
-         *, only: Iterable[str] | str | None = None) -> PatchReport:
+         *, only: Iterable[str] | str | None = None,
+         js_patches: Iterable[Any] | None = None) -> PatchReport:
     """Read-only: what ``apply`` would do. Never writes."""
-    return _run(install, sigs, features, dry_run=True, only=only)
+    return _run(install, sigs, features, dry_run=True, only=only, js_patches=js_patches)
 
 
 def apply(install: Install, sigs: Iterable[Signature], features: set[str] | None = None,
-          dry_run: bool = False, *, only: Iterable[str] | str | None = None) -> PatchReport:
+          dry_run: bool = False, *, only: Iterable[str] | str | None = None,
+          js_patches: Iterable[Any] | None = None) -> PatchReport:
     """Patch the voice module (backup first). ``dry_run`` behaves like :func:`plan`.
-    ``only`` restricts the run to exact signature ids (useful to bisect a bad patch)."""
-    return _run(install, sigs, features, dry_run=dry_run, only=only)
+    ``only`` restricts the run to exact signature ids (useful to bisect a bad patch).
+    ``js_patches`` (see ``jspatches.JS_PATCHES``) adds the index.js hook to the same run;
+    the default ``None`` leaves index.js alone."""
+    return _run(install, sigs, features, dry_run=dry_run, only=only, js_patches=js_patches)
 
 
-def _run(install: Install, sigs: Iterable[Signature], features: Iterable[str] | None,
-         dry_run: bool, only: Iterable[str] | str | None = None) -> PatchReport:
-    report = _new_report(install, dry_run)
-    feats = normalize_features(features)
-    sigs = list(sigs)
-    only_ids = normalize_only(only, sigs)
-    data = _read_module(install, report)
-    if data is None:
-        return report
-    report.sha_before = sha256_bytes(data)
-    evals = _evaluate(data, sigs, feats, only_ids)
-    report.results = [e.result for e in evals]
-    report.outcome = _outcome(report.results)
-
-    to_write = [e for e in evals if e.result.status == "applied"]
-    if not to_write or report.outcome == OUTCOME_SIGNATURE_PROBLEM:
-        # nothing to do, or an ambiguous signature aborts everything
-        return report
-
-    patched = _build_patched(data, evals)
-    report.sha_predicted = sha256_bytes(patched)
-    if dry_run:
-        return report
-
-    # --- from here on we write -------------------------------------------------
+def _write_native(install: Install, report: PatchReport, data: bytes, patched: bytes,
+                  evals: list[_Eval], to_write: list[_Eval]) -> PatchReport | None:
+    """Backup + atomic replace + verify for discord_voice.node.
+    Returns a finished (failed) report, or None on success."""
     node = install.voice_node
     try:
         _check_writable(node)
@@ -484,7 +532,6 @@ def _run(install: Install, sigs: Iterable[Signature], features: Iterable[str] | 
         _atomic_write(node, patched)
     except OSError as exc:
         return _fail(report, exc, "could not replace module")
-
     try:
         after = sha256_file(node)
     except OSError as exc:
@@ -497,7 +544,61 @@ def _run(install: Install, sigs: Iterable[Signature], features: Iterable[str] | 
         report.outcome, report.error = OUTCOME_ERROR, "verification failed after write; rolled back"
         return report
     report.sha_after, report.wrote = after, True
-    _record_last_patched(install, after)
+    return None
+
+
+def _run(install: Install, sigs: Iterable[Signature], features: Iterable[str] | None,
+         dry_run: bool, only: Iterable[str] | str | None = None,
+         js_patches: Iterable[Any] | None = None) -> PatchReport:
+    report = _new_report(install, dry_run)
+    feats = normalize_features(features)
+    sigs = list(sigs)
+    js_list = list(js_patches or [])
+    only_ids = normalize_only(only, [*sigs, *js_list])
+    data = _read_module(install, report)
+    if data is None:
+        return report
+    report.sha_before = sha256_bytes(data)
+    evals = _evaluate(data, sigs, feats, only_ids)
+    jev = _evaluate_js(install, js_list, feats, only_ids)
+    native_active = [e.result.status for e in evals if e.result.status != "skipped"]
+    if jev.applied and native_active and not any(st in ("applied", "already") for st in native_active):
+        # The module itself cannot be patched (a Discord update moved everything): do not
+        # write the index.js hook on its own and report a half-patched install.
+        for res in jev.results:
+            if res.status == "applied":
+                res.status, res.detail = "skipped", "not applied: no native signature matched this build"
+        jev.applied, jev.new_text = [], None
+    report.results = [e.result for e in evals] + jev.results
+    report.outcome = _outcome(report.results)
+
+    to_write = [e for e in evals if e.result.status == "applied"]
+    if (not to_write and not jev.applied) or report.outcome == OUTCOME_SIGNATURE_PROBLEM:
+        # nothing to do, or an ambiguous signature aborts everything
+        return report
+
+    patched = _build_patched(data, evals) if to_write else data
+    report.sha_predicted = sha256_bytes(patched)
+    if dry_run:
+        return report
+
+    # --- from here on we write -------------------------------------------------
+    if to_write:
+        failed = _write_native(install, report, data, patched, evals, to_write)
+        if failed is not None:
+            return failed
+    else:
+        report.sha_after = report.sha_before     # node untouched (index.js-only run)
+    if jev.applied:
+        try:
+            _write_js(install, jev)
+        except OSError as exc:
+            what = "could not update index.js"
+            if to_write:
+                what += " (the native module WAS patched)"
+            return _fail(report, exc, what)
+        report.wrote = True
+    _record_last_patched(install, report.sha_after or report.sha_before)
     return report
 
 
@@ -576,11 +677,145 @@ def _record_last_patched(install: Install, sha_patched: str) -> None:
     _write_state(install, state)
 
 
+def _write_js(install: Install, jev: _JsEval) -> None:
+    """Backup + atomic replace + verify for index.js. Raises OSError on any failure."""
+    assert jev.raw is not None and jev.new_text is not None
+    target = js_path(install)
+    _check_writable(target)
+    new_bytes = jev.new_text.encode("utf-8")
+    predicted = sha256_bytes(new_bytes)
+    modules = sorted(jspatches.module_ids(jev.new_text))
+    _ensure_js_backup(install, jev.base, predicted, modules)
+    _atomic_write(target, new_bytes)
+    if sha256_file(target) != predicted:
+        try:  # best effort rollback
+            _atomic_write(target, jev.raw)
+        except OSError:
+            pass
+        raise OSError("index.js verification failed after write; rolled back")
+
+
+def _ensure_js_backup(install: Install, original: bytes, sha_patched: str,
+                      modules: list[str]) -> None:
+    """Make sure a verified copy of the *unhooked* index.js and its manifest exist.
+
+    ``original`` is the current text with any hook of ours removed, so a missing manifest
+    never makes a hooked file the baseline. An existing backup is reused only when it still
+    verifies and is the original of this very file."""
+    bak = js_backup_path(install)
+    old = _read_json(js_manifest_path(install)) or {}
+    sha_original = sha256_bytes(original)
+    orig = _norm(old.get("sha256_original"))
+    reuse = False
+    if orig and orig == sha_original and bak.is_file():
+        try:
+            reuse = sha256_file(bak) == orig
+        except OSError:
+            reuse = False
+    if reuse:
+        manifest = old
+        history = {_norm(h) for h in old.get("sha256_patched_history", []) if isinstance(h, str)}
+    else:
+        _atomic_write(bak, original)
+        if sha256_file(bak) != sha_original:
+            raise OSError("index.js backup verification failed")
+        manifest = {"schema": MANIFEST_SCHEMA, "created": _now(), "file": jspatches.JS_NAME,
+                    "backup": bak.name, "sha256_original": sha_original,
+                    "size_original": len(original)}
+        history = set()
+    history.add(sha_patched)
+    history.discard("")
+    manifest.update({"tool_version": __version__, "sha256_patched": sha_patched,
+                     "sha256_patched_history": sorted(history), "modules": modules,
+                     "updated": _now()})
+    _write_json(js_manifest_path(install), manifest)
+
+
+@dataclass
+class _JsRestore:
+    outcome: str     # nothing | restored | locked | error
+    detail: str = ""
+    wrote: bool = False
+
+
+def _js_text(install: Install) -> str | None:
+    """index.js as text, or None if it is missing / unreadable / not UTF-8."""
+    try:
+        return js_path(install).read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _js_hooked(install: Install) -> bool:
+    text = _js_text(install)
+    return text is not None and (jspatches.BEGIN in text or jspatches.END in text)
+
+
+def _restore_js(install: Install) -> _JsRestore:
+    """Remove our hook from index.js. Prefers the verified backup (byte-exact); falls back to
+    cutting the hook out, which is exact too because the hook sits between unique markers."""
+    target = js_path(install)
+    if not target.is_file():
+        return _JsRestore("nothing", "no index.js")
+    text = _js_text(install)
+    if text is None:
+        return _JsRestore("error", "cannot read index.js")
+    if jspatches.BEGIN not in text and jspatches.END not in text:
+        return _JsRestore("nothing", "index.js is not hooked")
+    manifest = _read_json(js_manifest_path(install)) or {}
+    bak = js_backup_path(install)
+    orig = _norm(manifest.get("sha256_original"))
+    unhooked = jspatches.unhook(text).encode("utf-8")
+    new_bytes = unhooked
+    if orig and orig == sha256_bytes(unhooked) and bak.is_file():
+        try:
+            data = bak.read_bytes()
+            if sha256_bytes(data) == orig:
+                new_bytes = data
+        except OSError:
+            pass
+    try:
+        _check_writable(target)
+        _atomic_write(target, new_bytes)
+    except OSError as exc:
+        if _is_locked(exc):
+            return _JsRestore("locked", f"index.js is in use or access was denied ({exc})")
+        return _JsRestore("error", f"cannot restore index.js: {exc}")
+    manifest["restored_at"] = _now()
+    try:
+        _write_json(js_manifest_path(install), manifest)
+    except OSError:
+        pass
+    return _JsRestore("restored", "index.js restored", True)
+
+
 # ---------------------------------------------------------------------------
 # restore
 # ---------------------------------------------------------------------------
 def restore_report(install: Install) -> RestoreReport:
-    """Put the original module back from the verified backup. Needs no license."""
+    """Put the original module (and index.js) back from the verified backups. Needs no license."""
+    rep = _restore_native(install)
+    if rep.outcome == "missing":
+        return rep
+    js = _restore_js(install)
+    if js.outcome == "nothing":
+        return rep
+    if js.outcome == "restored":
+        # Never upgrade a native failure to success here: a module that is still patched
+        # without a backup must stay an error (app.py decides whether it looks patched).
+        rep.wrote = rep.wrote or js.wrote
+        rep.detail += "; index.js restored"
+        return rep
+    # the JS restore failed
+    if rep.ok or rep.outcome == "no_backup":
+        rep.ok, rep.outcome, rep.detail = False, js.outcome, js.detail
+    else:
+        rep.detail += f"; index.js: {js.detail}"
+    return rep
+
+
+def _restore_native(install: Install) -> RestoreReport:
+    """Put the original discord_voice.node back from the verified backup."""
     node = install.voice_node
     rep = RestoreReport(install, ok=False, outcome="error")
     if not node.is_file():
@@ -657,10 +892,16 @@ def purge(install: Install) -> list[Path]:
     if state in ("patched", "partial"):
         raise ValueError(
             f"the voice module is still {state}; restore the original before removing the backup")
+    if _js_hooked(install):
+        raise ValueError(
+            "index.js still carries the stereopatch hook; restore the original before "
+            "removing the backup")
     removed: list[Path] = []
     for path in (backup_path(install),
                  install.voice_node.with_name(install.voice_node.name + TMP_SUFFIX),
-                 manifest_path(install), state_path(install)):
+                 manifest_path(install), state_path(install),
+                 js_backup_path(install), js_manifest_path(install),
+                 js_path(install).with_name(jspatches.JS_NAME + TMP_SUFFIX)):
         try:
             if path.is_file():
                 path.unlink()
@@ -673,7 +914,46 @@ def purge(install: Install) -> list[Path]:
 # ---------------------------------------------------------------------------
 # status
 # ---------------------------------------------------------------------------
-def status(install: Install, sigs: Iterable[Signature] | None = None) -> dict[str, Any]:
+def _js_status(install: Install) -> dict[str, Any]:
+    """What index.js looks like: hooked? which modules? is the backup verified?"""
+    target, bak = js_path(install), js_backup_path(install)
+    manifest = _read_json(js_manifest_path(install))
+    info: dict[str, Any] = {
+        "path": str(target), "exists": target.is_file(), "hooked": False, "modules": [],
+        "backup_present": bak.is_file(), "backup_valid": False,
+        "manifest_present": manifest is not None, "problem": None,
+    }
+    text = _js_text(install)
+    if text is not None:
+        state = jspatches.inspect(text)
+        info["hooked"] = state.hooked
+        info["modules"] = sorted(state.modules)
+        info["problem"] = state.problem
+    orig = _norm((manifest or {}).get("sha256_original"))
+    if orig and bak.is_file():
+        try:
+            info["backup_valid"] = sha256_file(bak) == orig
+        except OSError:
+            pass
+    return info
+
+
+def _fold_js_state(st: str, js_statuses: list[str]) -> str:
+    """Combine the native state with the index.js hook. ``update_needed`` and ``missing`` win:
+    they mean the module itself must be dealt with first."""
+    if not js_statuses:
+        return st
+    done = all(s == "already" for s in js_statuses)
+    some = any(s == "already" for s in js_statuses)
+    if st == "patched":
+        return "patched" if done else "partial"
+    if st in ("original", "unknown") and some:
+        return "partial"
+    return st
+
+
+def status(install: Install, sigs: Iterable[Signature] | None = None,
+           js_patches: Iterable[Any] | None = None) -> dict[str, Any]:
     """Describe the install: patched? backup? hashes? ``state`` is one of
 
     ``missing`` | ``patched`` | ``partial`` | ``original`` | ``update_needed`` | ``unknown``.
@@ -709,6 +989,7 @@ def status(install: Install, sigs: Iterable[Signature] | None = None) -> dict[st
         "update_needed": False,
         "needs_repatch": False,
         "signatures": {},
+        "js": _js_status(install),
         "error": None,
     }
     if not d["exists"]:
@@ -751,6 +1032,11 @@ def status(install: Install, sigs: Iterable[Signature] | None = None) -> dict[st
             st = "partial"
         elif st == "unknown" and "applied" in active:
             st = "original"
+        if js_patches is not None:
+            js_results = _evaluate_js(install, js_patches, None, None).results
+            for res in js_results:
+                d["signatures"][res.sig_id] = res.status
+            st = _fold_js_state(st, [r.status for r in js_results if r.status != "skipped"])
 
     # 3) a module we did not patch, after we patched an older one
     last = state_file.get("last_patched")

@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from . import discovery, engine, process, signatures
+from . import discovery, engine, jspatches, process, signatures
 from .discovery import Install
 from .engine import PatchReport, RestoreReport
 
@@ -43,7 +43,8 @@ def _features(features: Iterable[str] | None) -> set[str] | None:
 def preview(install: Install, features: Iterable[str] | None = None, *,
             only: Iterable[str] | str | None = None) -> PatchReport:
     """Read-only plan; needs no license."""
-    return engine.plan(install, signatures.load_signatures(), _features(features), only=only)
+    return engine.plan(install, signatures.load_signatures(), _features(features), only=only,
+                       js_patches=jspatches.JS_PATCHES)
 
 
 def _close_if_running(confirm: Confirm | None) -> bool:
@@ -72,8 +73,9 @@ def run_patch(install: Install, features: Iterable[str] | None = None, *,
 
     feats = _features(features)
     sigs = signatures.load_signatures()
-    only_ids = engine.normalize_only(only, sigs)
-    selected = engine.select_signatures(sigs, feats, only_ids)
+    js = list(jspatches.JS_PATCHES)
+    only_ids = engine.normalize_only(only, [*sigs, *js])
+    selected = engine.select_signatures([*sigs, *js], feats, only_ids)
     for feature in sorted({s.feature for s in selected}):
         require_license(feature)
 
@@ -83,7 +85,7 @@ def run_patch(install: Install, features: Iterable[str] | None = None, *,
             "Discord is running and was not closed. Close it (including the tray icon) "
             "or allow the patcher to close it.", dry_run)
 
-    report = engine.apply(install, sigs, feats, dry_run=dry_run, only=only_ids)
+    report = engine.apply(install, sigs, feats, dry_run=dry_run, only=only_ids, js_patches=js)
     if not dry_run and report.outcome in (engine.OUTCOME_APPLIED, engine.OUTCOME_ALREADY,
                                           engine.OUTCOME_PARTIAL):
         engine.set_user_disabled(install, False)
@@ -122,7 +124,7 @@ def run_restore_report(install: Install, *, close_discord: bool = False,
 
 def _looks_patched(install: Install) -> bool:
     try:
-        state = engine.status(install, signatures.load_signatures())["state"]
+        state = engine.status(install, signatures.load_signatures(), jspatches.JS_PATCHES)["state"]
     except (signatures.SignatureError, OSError):
         return True  # cannot tell: do not claim it is clean
     return state in ("patched", "partial")
@@ -147,7 +149,7 @@ def get_status(install: Install) -> dict[str, Any]:
         err = None
     except signatures.SignatureError as exc:
         sigs, err = None, str(exc)
-    st = engine.status(install, sigs)
+    st = engine.status(install, sigs, jspatches.JS_PATCHES)
     if err:
         st["signature_error"] = err
     return st

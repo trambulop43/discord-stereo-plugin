@@ -3,10 +3,12 @@
   "description": "opus_encode_native: skip the VOIP-only 60-100 Hz hp_cutoff() biquad; always take the 3 Hz dc_reject() branch (what OPUS_APPLICATION_AUDIO uses).",
   "feature": "highpass",
   "builds": [
-    "1.0.9274"
+    "1.0.9274",
+    "1.0.9275"
   ],
   "module_sha256": [
-    "2051E34987BD16A1C937A0F100EB4E4FD81BC13721B94894C3B5714EFCDD95B7"
+    "2051E34987BD16A1C937A0F100EB4E4FD81BC13721B94894C3B5714EFCDD95B7",
+    "7BD964FC979C89E3B3029029A8F2EFDAB4041D4D4792819CAD71967997D270B9"
   ],
   "status": "unverified",
   "pattern": "81 7F 70 00 08 00 00 44 8B 87 94 00 00 00 48 63 D1 49 8D 4C 95 00 4C 8B 75 ?? 0F 85 ?? ?? ?? ?? 98 69 C0 A7 09 00 00 49 63 D0 4C 69 C2 D3 4D 62 10",
